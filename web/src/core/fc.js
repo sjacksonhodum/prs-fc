@@ -1,0 +1,281 @@
+// Configurator-side FC client: request/response over MSP v2, telemetry
+// stream, config cache with per-section dirty tracking, event log.
+import { Emitter } from './emitter.js';
+import { FrameParser, encodeFrame, DIR_ERROR, encodeJSON, decodeJSON, encodeText, decodeText } from '../shared/msp.js';
+import { CMD } from '../shared/constants.js';
+import { decodeTelemetry } from '../shared/telemetry.js';
+import { getPath, setPath } from '../shared/defaults.js';
+
+const HISTORY = 6000;
+
+export class FcClient extends Emitter {
+  constructor() {
+    super();
+    this.transport = null;
+    this.connected = false;
+    this.info = null;
+    this.telemetry = null;
+    this.status = null;
+    this.config = null;
+    this.remote = null; // last config known to be on the FC
+    this.dirty = new Set();
+    this.events = [];
+    this.history = { t: [], alt: [], vspeed: [], acc: [], lat: [], lon: [], phase: [] };
+    this.stats = { rx: 0, errors: 0, rate: 0 };
+    this.#pending = new Map();
+  }
+
+  #pending;
+  #queue = Promise.resolve();
+  #rateCount = 0;
+  #timers = [];
+
+  get sim() {
+    return this.transport?.kind === 'sim';
+  }
+
+  async connect(transport) {
+    this.transport = transport;
+    this.parser = new FrameParser((f) => this.#onFrame(f));
+    transport.onData((b) => this.parser.push(b));
+    transport.onClose(() => this.#onClosed());
+    await transport.open();
+    this.emit('connecting');
+    try {
+      this.info = await this.request(CMD.FC_INFO, null, { json: true, timeout: 2500, retries: 2 });
+    } catch (e) {
+      await transport.close();
+      throw new Error('No response from flight controller. Is it running PRS-FC firmware?');
+    }
+    this.config = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    this.remote = structuredClone(this.config);
+    this.dirty.clear();
+    this.events = [];
+    for (const k of Object.keys(this.history)) this.history[k] = [];
+    this.connected = true;
+    await this.request(CMD.STREAM_SET, new Uint8Array([30, 0]));
+    this.#timers.push(setInterval(() => this.refreshStatus(), 500));
+    this.#timers.push(setInterval(() => {
+      this.stats.rate = this.#rateCount;
+      this.#rateCount = 0;
+      this.stats.errors = this.parser.errors;
+      this.emit('stats', this.stats);
+    }, 1000));
+    this.refreshStatus();
+    this.emit('connected', this.info);
+  }
+
+  async disconnect() {
+    if (!this.transport) return;
+    try { await this.request(CMD.STREAM_SET, new Uint8Array([0, 0]), { timeout: 300 }); } catch {}
+    await this.transport.close();
+  }
+
+  #onClosed() {
+    const wasDfu = this.transport?.rebootDfu;
+    this.#timers.forEach(clearInterval);
+    this.#timers = [];
+    for (const list of this.#pending.values()) for (const p of list) p.reject(new Error('Disconnected'));
+    this.#pending.clear();
+    this.connected = false;
+    this.transport = null;
+    this.emit('disconnected', { dfu: wasDfu });
+  }
+
+  #onFrame({ dir, cmd, payload }) {
+    this.stats.rx++;
+    if (cmd === CMD.TELEMETRY && !this.#pending.get(cmd)?.length) {
+      this.#rateCount++;
+      const t = decodeTelemetry(payload);
+      this.telemetry = t;
+      this.#record(t);
+      this.emit('telemetry', t);
+      return;
+    }
+    if (cmd === CMD.EVENT) {
+      const ev = decodeJSON(payload);
+      ev.wall = Date.now();
+      this.events.push(ev);
+      if (this.events.length > 500) this.events.shift();
+      this.emit('event', ev);
+      return;
+    }
+    const list = this.#pending.get(cmd);
+    if (!list?.length) return;
+    const p = list.shift();
+    clearTimeout(p.timer);
+    if (dir === DIR_ERROR) p.reject(new Error(decodeText(payload) || 'FC error'));
+    else p.resolve(payload);
+  }
+
+  #record(t) {
+    const h = this.history;
+    h.t.push(t.t);
+    h.alt.push(t.alt);
+    h.vspeed.push(t.vspeed);
+    h.acc.push(Math.hypot(...t.acc));
+    h.lat.push(t.lat);
+    h.lon.push(t.lon);
+    h.phase.push(t.phase);
+    if (h.t.length > HISTORY) for (const k of Object.keys(h)) h[k].splice(0, h[k].length - HISTORY);
+  }
+
+  request(cmd, payload = null, { json = false, timeout = 1500, retries = 0 } = {}) {
+    const run = () =>
+      new Promise((resolve, reject) => {
+        if (!this.transport) return reject(new Error('Not connected'));
+        const entry = { resolve, reject };
+        entry.timer = setTimeout(() => {
+          const list = this.#pending.get(cmd) || [];
+          const i = list.indexOf(entry);
+          if (i >= 0) list.splice(i, 1);
+          reject(new Error(`Timeout waiting for 0x${cmd.toString(16)}`));
+        }, timeout);
+        if (!this.#pending.has(cmd)) this.#pending.set(cmd, []);
+        this.#pending.get(cmd).push(entry);
+        this.transport.write(encodeFrame(cmd, payload || new Uint8Array(0))).catch(reject);
+      });
+    const attempt = async (n) => {
+      try {
+        const res = await run();
+        return json ? decodeJSON(res) : res;
+      } catch (e) {
+        if (n > 0 && /Timeout/.test(e.message)) return attempt(n - 1);
+        throw e;
+      }
+    };
+    return attempt(retries);
+  }
+
+  async refreshStatus() {
+    if (!this.transport) return;
+    try {
+      this.status = await this.request(CMD.STATUS, null, { json: true, timeout: 1000 });
+      this.emit('status', this.status);
+    } catch {}
+  }
+
+  command(cmd, args = {}) {
+    return this.request(CMD.COMMAND, encodeJSON({ cmd, ...args }), { json: true });
+  }
+
+  simControl(action, args = {}) {
+    return this.request(CMD.SIM, encodeJSON({ action, ...args }), { json: true });
+  }
+
+  cli(line) {
+    return this.request(CMD.CLI, encodeText(line), { timeout: 3000 }).then(decodeText);
+  }
+
+  downlink() {
+    return this.request(CMD.DOWNLINK, null, { json: true, timeout: 1000 });
+  }
+
+  satellites() {
+    return this.request(CMD.GPS_SV, null, { json: true });
+  }
+
+  // ---- config --------------------------------------------------------------
+
+  get(path) {
+    return getPath(this.config, path);
+  }
+
+  set(path, value) {
+    setPath(this.config, path, value);
+    const section = path.split('.')[0];
+    if (JSON.stringify(this.config[section]) === JSON.stringify(this.remote[section])) this.dirty.delete(section);
+    else this.dirty.add(section);
+    this.emit('config', { path, value, section });
+    this.emit('dirty', this.dirty);
+  }
+
+  replaceSection(section, data) {
+    this.set(section, data);
+  }
+
+  revert() {
+    for (const s of this.dirty) this.config[s] = structuredClone(this.remote[s]);
+    this.dirty.clear();
+    this.emit('dirty', this.dirty);
+    this.emit('config-reset');
+  }
+
+  async save() {
+    for (const section of [...this.dirty]) {
+      await this.request(CMD.CONFIG_SET, encodeJSON({ section, data: this.config[section] }), { json: true });
+      this.remote[section] = structuredClone(this.config[section]);
+    }
+    await this.request(CMD.CONFIG_SAVE, null, { json: true });
+    this.dirty.clear();
+    this.emit('dirty', this.dirty);
+    this.emit('saved');
+  }
+
+  async reloadConfig() {
+    this.config = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    this.remote = structuredClone(this.config);
+    this.dirty.clear();
+    this.emit('dirty', this.dirty);
+    this.emit('config-reset');
+  }
+
+  async restoreDefaults() {
+    await this.request(CMD.CONFIG_DEFAULTS, null, { json: true });
+    await this.reloadConfig();
+  }
+
+  async importConfig(obj) {
+    for (const [section, data] of Object.entries(obj)) {
+      if (!(section in this.config)) continue;
+      await this.request(CMD.CONFIG_SET, encodeJSON({ section, data }), { json: true });
+    }
+    await this.request(CMD.CONFIG_SAVE, null, { json: true });
+    await this.reloadConfig();
+  }
+
+  // ---- logs ----------------------------------------------------------------
+
+  listLogs() {
+    return this.request(CMD.LOG_LIST, null, { json: true });
+  }
+
+  async readLog(id, size, onProgress = () => {}) {
+    const out = new Uint8Array(size);
+    const chunk = 4096;
+    for (let off = 0; off < size; ) {
+      const p = new Uint8Array(8);
+      const dv = new DataView(p.buffer);
+      dv.setUint16(0, id, true);
+      dv.setUint32(2, off, true);
+      dv.setUint16(6, Math.min(chunk, size - off), true);
+      const data = await this.request(CMD.LOG_READ, p, { timeout: 2000, retries: 2 });
+      if (!data.length) break;
+      out.set(data, off);
+      off += data.length;
+      onProgress(off / size);
+    }
+    return out;
+  }
+
+  eraseLog(id) {
+    return this.request(CMD.LOG_ERASE, new Uint8Array([id & 0xff, id >> 8]), { json: true, timeout: 5000 });
+  }
+
+  async writeFont(glyphBytes, onProgress = () => {}) {
+    // glyphBytes: array of 256 Uint8Array(54). The MAX7456 needs ~12 ms per NVM write.
+    for (let code = 0; code < 256; code++) {
+      const p = new Uint8Array(55);
+      p[0] = code;
+      p.set(glyphBytes[code], 1);
+      await this.request(CMD.OSD_FONT_WRITE, p, { timeout: 2000, retries: 1 });
+      onProgress((code + 1) / 256);
+    }
+  }
+
+  reboot(dfu = false) {
+    return this.request(CMD.REBOOT, new Uint8Array([dfu ? 1 : 0]), { timeout: 800 }).catch(() => {});
+  }
+}
+
+export const fc = new FcClient();

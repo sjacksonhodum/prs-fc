@@ -1,0 +1,14 @@
+# OS / editors
+.DS_Store
+.vscode/
+*.log
+
+# web
+web/node_modules/
+web/dist/
+
+# firmware
+firmware/.pio/
+
+# ground receiver
+ground/__pycache__/

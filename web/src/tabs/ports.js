@@ -1,0 +1,83 @@
+import { h, fill } from '../ui/dom.js';
+import { panel, field, select, number, textInput, button, pill } from '../ui/components.js';
+import { pageHeader, notice } from '../ui/page.js';
+import { confirmDialog, toast } from '../ui/toast.js';
+import { UART_FUNCTIONS, BAUD_RATES, BOARD_TARGETS, IMU_TYPES, BARO_TYPES, MAG_TYPES, HIGHG_TYPES, BUSES } from '../shared/constants.js';
+import { makeDefaults } from '../shared/defaults.js';
+
+const SINGLE = new Set(['serialrx', 'gps', 'vtx_smartaudio', 'vtx_tramp', 'displayport', 'runcam']);
+const DEFAULT_BAUD = { serialrx: 420000, gps: 115200, vtx_smartaudio: 4800, vtx_tramp: 9600, mavlink: 57600, lora: 115200, msp: 115200, displayport: 115200, runcam: 115200 };
+
+export default {
+  id: 'ports',
+  title: 'Ports & sensors',
+  icon: 'ports',
+  group: 'Hardware',
+  section: 'ports',
+  mount(root, ctx) {
+    const { fc } = ctx;
+    const target = BOARD_TARGETS[fc.config.board.target];
+
+    root.append(pageHeader('Ports & buses', 'UART functions and which bus each sensor chip is on.'));
+
+    // board target
+    let pending = fc.config.board.target;
+    const targetPanel = panel('Board target', { sub: target.mcu },
+      h('div', { class: 'row' },
+        select({ value: pending, options: Object.entries(BOARD_TARGETS).map(([k, v]) => [k, v.label]), onChange: (v) => (pending = v) }),
+        button('Apply board defaults', { onClick: async () => {
+          const t = BOARD_TARGETS[pending];
+          if (!(await confirmDialog({ title: `Use ${t.label} defaults?`, body: 'UART functions and sensor buses are replaced with the defaults for this board. Other settings are kept. Save afterwards to write it to the FC.', confirm: 'Apply' }))) return;
+          const d = makeDefaults(pending);
+          fc.set('board', { ...fc.config.board, target: pending, sensors: d.board.sensors });
+          fc.set('ports', d.ports);
+          ctx.rerender();
+        } })),
+      h('p', { class: 'small muted', style: { marginTop: '10px' } },
+        target.fixed
+          ? 'Preset pin maps are placeholders until the board target files from your existing firmware are imported. Verify against the board before flying.'
+          : 'Custom target: every UART function and sensor bus below is editable.'));
+
+    // UARTs
+    const tbody = h('tbody');
+    const renderUarts = () => {
+      const uarts = fc.config.ports.uarts;
+      const counts = {};
+      for (const u of uarts) counts[u.function] = (counts[u.function] || 0) + 1;
+      fill(tbody, ...uarts.map((u, i) => {
+        const dup = SINGLE.has(u.function) && counts[u.function] > 1;
+        return h('tr', {},
+          h('td', { class: 'mono' }, `UART${u.id}`),
+          h('td', {}, select({ path: `ports.uarts.${i}.function`, options: UART_FUNCTIONS, onChange: (fn) => {
+            fc.set(`ports.uarts.${i}.baud`, DEFAULT_BAUD[fn] ?? 115200);
+            renderUarts();
+          } })),
+          h('td', {}, select({ path: `ports.uarts.${i}.baud`, options: BAUD_RATES.map((b) => [b, b.toLocaleString()]), disabled: u.function === 'none' })),
+          h('td', {}, dup ? pill('Duplicate', 'err') : u.function === 'msp' ? pill('Configurator', 'neutral') : u.function === 'none' ? '' : pill('Assigned', 'ok')));
+      }));
+    };
+    renderUarts();
+    const uartPanel = panel('UARTs', { cls: 'flush', sub: 'USB VCP is always MSP' },
+      h('table', { class: 'table' }, h('thead', h('tr', h('th', 'Port'), h('th', 'Function'), h('th', 'Baud'), h('th', ''))), tbody));
+
+    // sensors
+    const lock = target.fixed;
+    const s = 'board.sensors';
+    const sensorsPanel = panel('Sensor hardware', { sub: lock ? 'Fixed by board target' : 'Custom wiring' },
+      h('div', { class: 'fields' },
+        field('IMU', h('div', { class: 'row' }, select({ path: `${s}.imu.type`, options: IMU_TYPES, disabled: lock }), select({ path: `${s}.imu.bus`, options: BUSES, disabled: lock }))),
+        field('IMU sample rate', select({ path: `${s}.imu.rateHz`, options: [[500, '500 Hz'], [1000, '1 kHz'], [2000, '2 kHz'], [4000, '4 kHz']] })),
+        field('Accelerometer range', select({ path: `${s}.imu.accRange`, options: [[8, '±8 g'], [16, '±16 g']] }), { help: 'Boost on high-thrust motors can exceed 16 g. Add a high-g accelerometer for those.' }),
+        field('Gyro range', select({ path: `${s}.imu.gyroRange`, options: [[1000, '±1000 °/s'], [2000, '±2000 °/s']] })),
+        field('High-g accelerometer', h('div', { class: 'row' }, select({ path: `${s}.highg.type`, options: HIGHG_TYPES }), select({ path: `${s}.highg.bus`, options: BUSES }))),
+        field('Barometer', h('div', { class: 'row' }, select({ path: `${s}.baro.type`, options: BARO_TYPES, disabled: lock }), select({ path: `${s}.baro.bus`, options: BUSES, disabled: lock }), textInput({ path: `${s}.baro.addr`, mono: true, max: 4 }))),
+        field('Baro rate', select({ path: `${s}.baro.rateHz`, options: [[25, '25 Hz'], [50, '50 Hz'], [100, '100 Hz']] })),
+        field('Magnetometer', h('div', { class: 'row' }, select({ path: `${s}.mag.type`, options: MAG_TYPES }), select({ path: `${s}.mag.bus`, options: BUSES }))),
+        field('Log flash', h('div', { class: 'row' }, select({ path: `${s}.flash.type`, options: ['W25Q128', 'W25N01G', 'none'], disabled: lock }), select({ path: `${s}.flash.bus`, options: BUSES, disabled: lock })))));
+
+    root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, targetPanel, uartPanel), sensorsPanel));
+    ctx.on('config-reset', renderUarts);
+    void number;
+    void toast;
+  },
+};
