@@ -1,0 +1,55 @@
+// 16px stroke icons, drawn for this app.
+const P = {
+  dashboard: '<path d="M2.5 10.5a5.5 5.5 0 1 1 11 0"/><path d="M8 10.5 10.5 7"/><path d="M2.5 13.5h11"/>',
+  setup: '<rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M5.5 8h5M8 5.5v5"/>',
+  ports: '<path d="M6 2.5v3M10 2.5v3"/><path d="M4.5 5.5h7v3a3.5 3.5 0 0 1-7 0z"/><path d="M8 12v1.5"/>',
+  config: '<circle cx="8" cy="8" r="2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/>',
+  receiver: '<path d="M8 9v5"/><circle cx="8" cy="7.5" r="1.2"/><path d="M5.2 4.7a4 4 0 0 0 0 5.6M10.8 4.7a4 4 0 0 1 0 5.6M3.1 2.6a7 7 0 0 0 0 9.8M12.9 2.6a7 7 0 0 1 0 9.8"/>',
+  imu: '<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M8 8v6.2M8 8l5.5-3M8 8 2.5 5"/>',
+  baro: '<path d="M2 13.5h12"/><path d="M3.5 13.5V9l3-2.5 3 3 3-6"/><circle cx="12.5" cy="3.5" r="1"/>',
+  gps: '<circle cx="8" cy="7" r="2"/><path d="M8 14s4.5-4 4.5-7.2a4.5 4.5 0 0 0-9 0C3.5 10 8 14 8 14z"/>',
+  recovery: '<path d="M2 7a6 6 0 0 1 12 0"/><path d="M2 7c1.3-.9 2.7-.9 4 0 1.3-.9 2.7-.9 4 0 1.3-.9 2.7-.9 4 0"/><path d="M2 7l6 6.5L14 7M6 7l2 6.5L10 7"/>',
+  triggers: '<path d="M9 1.5 3.5 9H8l-1 5.5L12.5 7H8z"/>',
+  recording: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"/>',
+  power: '<path d="M8 2v5.5"/><path d="M4.6 4.2a5 5 0 1 0 6.8 0"/>',
+  osd: '<rect x="1.5" y="3" width="13" height="9" rx="1.5"/><path d="M4 5.5h2.5M9.5 5.5H12M4 9.5h2M10 9.5h2"/><path d="M6 14h4"/>',
+  blackbox: '<ellipse cx="8" cy="4" rx="5.5" ry="2"/><path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4"/><path d="M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2"/>',
+  logs: '<path d="M9.5 1.5H4a1.5 1.5 0 0 0-1.5 1.5v10A1.5 1.5 0 0 0 4 14.5h8a1.5 1.5 0 0 0 1.5-1.5V5.5z"/><path d="M9.5 1.5v4h4"/><path d="M5 11.5l2-2.5 1.5 1.5L11 8"/>',
+  cli: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4.5 6l2 2-2 2M8 10.5h3.5"/>',
+  flasher: '<rect x="4" y="4" width="8" height="8" rx="1"/><path d="M6 1.5V4M10 1.5V4M6 12v2.5M10 12v2.5M1.5 6H4M1.5 10H4M12 6h2.5M12 10h2.5"/><path d="M8 6v3.5M6.6 8.2 8 9.6l1.4-1.4"/>',
+  servo: '<rect x="2" y="6" width="9" height="7" rx="1"/><circle cx="8" cy="6" r="1.6"/><path d="M8 6 13.5 3"/><path d="M4.5 9.5h3"/>',
+  telemetry: '<path d="M8 9.5v5M5.5 14.5h5"/><circle cx="8" cy="8" r="1.3"/><path d="M5.4 5.4a3.7 3.7 0 0 0 0 5.2M10.6 5.4a3.7 3.7 0 0 1 0 5.2"/><path d="M11.5 1.5 14 4l-2.5 2.5M14 4H9"/>',
+  bell: '<path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1.5H3z"/><path d="M6.5 14.5h3"/>',
+  modules: '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>',
+  checklist: '<path d="M2.5 4 4 5.5 6.5 3M2.5 9.5 4 11 6.5 8.5"/><path d="M8.5 4.5h5M8.5 10h5"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>',
+  pins: '<rect x="4" y="4" width="8" height="8" rx="1"/><path d="M6.5 1.5V4M9.5 1.5V4M6.5 12v2.5M9.5 12v2.5M1.5 6.5H4M1.5 9.5H4M12 6.5h2.5M12 9.5h2.5"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/>',
+  led: '<circle cx="3.5" cy="8" r="1.8"/><circle cx="8" cy="8" r="1.8"/><circle cx="12.5" cy="8" r="1.8"/><path d="M1 12.5h14"/>',
+  clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>',
+  sun: '<circle cx="8" cy="8" r="3"/><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"/>',
+  moon: '<path d="M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z"/>',
+  plug: '<path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0z"/><path d="M8 11v3"/>',
+  play: '<path d="M5 3.2v9.6L12.5 8z"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
+  download: '<path d="M8 2v8.5M4.8 7.5 8 10.7l3.2-3.2"/><path d="M2.5 13.5h11"/>',
+  upload: '<path d="M8 11V2.5M4.8 5.7 8 2.5l3.2 3.2"/><path d="M2.5 13.5h11"/>',
+  trash: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  check: '<path d="M3 8.5 6.5 12 13 4.5"/>',
+  warn: '<path d="M8 2 14.5 13.5h-13z"/><path d="M8 6.5v3.5M8 11.8v.2"/>',
+  refresh: '<path d="M13 3v3.5H9.5"/><path d="M12.6 6.3A5 5 0 1 0 13 9"/>',
+  rocket: '<path d="M8 1.5c2 1.6 3 3.9 3 6.6V11H5V8.1C5 5.4 6 3.1 8 1.5z"/><path d="M5 8.5 3 10.5V13l2-1M11 8.5l2 2V13l-2-1"/><path d="M6.8 13.5h2.4"/><circle cx="8" cy="6" r="1"/>',
+  chevron: '<path d="M6 4l4 4-4 4"/>',
+  copy: '<rect x="5" y="5" width="8.5" height="8.5" rx="1.2"/><path d="M11 5V3.2A.7.7 0 0 0 10.3 2.5H3.2a.7.7 0 0 0-.7.7v7.1a.7.7 0 0 0 .7.7H5"/>',
+  expand: '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>',
+  grip: '<circle cx="6" cy="4" r=".8"/><circle cx="10" cy="4" r=".8"/><circle cx="6" cy="8" r=".8"/><circle cx="10" cy="8" r=".8"/><circle cx="6" cy="12" r=".8"/><circle cx="10" cy="12" r=".8"/>',
+  usb: '<path d="M8 1.5v11"/><path d="M6.5 3 8 1.5 9.5 3"/><path d="M8 9 4.5 7V5.5M8 10.5l3.5-2V6.5"/><rect x="3.8" y="4.3" width="1.4" height="1.4"/><circle cx="11.5" cy="5.8" r=".8"/><circle cx="8" cy="13.2" r="1.3"/>',
+};
+
+export function icon(name, size = 16) {
+  const span = document.createElement('span');
+  span.className = 'icon';
+  span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
+  return span;
+}
