@@ -39,7 +39,7 @@ export const EVENT_CODES = {
   13: 'cmd_reject', 14: 'gps_fix', 15: 'gps_lost', 16: 'low_batt', 17: 'arm', 18: 'disarm', 19: 'info',
 };
 
-export const COMMANDS = { PING: 1, ZERO_BARO: 2, LOG_START: 3, LOG_STOP: 4, FINDME: 5, ERASE_LOG: 6, REBOOT: 7, ARM: 8, SIM_START: 9 };
+export const COMMANDS = { PING: 1, ZERO_BARO: 2, LOG_START: 3, LOG_STOP: 4, FINDME: 5, ERASE_LOG: 6, REBOOT: 7, ARM: 8, SIM_START: 9, RECORD: 10 };
 
 // Firmware status flags -> configurator FLAG bits.
 export function webFlags(f) {

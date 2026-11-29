@@ -206,7 +206,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
     telemetry: {
       crsf: { enabled: true, ratio: 8, frames: { gps: true, battery: true, baro: true, vario: false, attitude: true, flightmode: true } },
       lora: {
-        enabled: false, freqMHz: 433.175, sf: 9, bwKHz: 125, cr: 5, powerDbm: 17,
+        enabled: false, freqMHz: 915, sf: 8, bwKHz: 500, cr: 5, powerDbm: 22,
         rateHz: 1, landedRateHz: 0.2, callsign: '', key: 0,
         fields: { alt: true, vspeed: true, maxAlt: true, gps: true, vbat: true, rails: true, pyro: true, tFlight: false },
       },

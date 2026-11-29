@@ -44,11 +44,15 @@ static void printStatus() {
     OUT.printf("BATT %.2f V  %uS  %.2f A  %.0f mAh  low=%d\r\n", R.power.vbat, R.power.cells, R.power.current,
                   R.power.mah, R.power.low);
     OUT.printf("LINK mode=%s baud %lu  rx raw %lu B  good frames %lu\r\n",
-                  LINK_MODE == LINK_MODE_AIRPORT ? "AIRPORT" : "CRSF", (unsigned long)link::baud(),
+                  LINK_MODE == LINK_MODE_LORA ? "LORA" : LINK_MODE == LINK_MODE_AIRPORT ? "AIRPORT" : "CRSF", (unsigned long)link::baud(),
                   (unsigned long)link::rawRxBytes(), (unsigned long)link::goodFrames());
     OUT.printf("     last frame %ld ms ago  LQ %u RSSI %d  tx %lu B  crc err %lu\r\n",
                   R.link.lastFrameMs ? (long)(now - R.link.lastFrameMs) : -1L, R.link.lq, R.link.rssiDbm,
                   (unsigned long)R.link.txBytes, (unsigned long)R.link.crcErrors);
+    if (LINK_MODE == LINK_MODE_LORA)
+        OUT.printf("     LoRa radio %s  budget %lu B/s\r\n",
+                   R.link.lastRadioMs && now - R.link.lastRadioMs < 2000 ? "OK" : "NOT HEARD (check wiring / Heltec firmware)",
+                   (unsigned long)link::rate());
     OUT.printf("     uplink   LQ %3u%%  RSSI %4d dBm  SNR %3d   (TX -> rocket)\r\n", R.link.lq, R.link.rssiDbm, R.link.snr);
     OUT.printf("     downlink LQ %3u%%  RSSI %4d dBm  SNR %3d   (rocket -> TX)   rf mode %u  tx power idx %u\r\n",
                   R.link.downLq, R.link.downRssiDbm, R.link.downSnr, R.link.rfMode, R.link.txPower);
@@ -177,7 +181,7 @@ static void exec(char* l) {
                            modes[mode], (unsigned long)af, (mode == 2 && af == 7) ? "OK" : "WRONG - not on the UART!");
             }
         };
-        OUT.printf("receiver on %s,  OSD on %s\r\n", CRSF_PAD_NAMES, OSD_PAD_NAMES);
+        OUT.printf("%s on %s,  OSD on %s\r\n", LINK_MODE == LINK_MODE_LORA ? "LoRa radio" : "receiver", CRSF_PAD_NAMES, OSD_PAD_NAMES);
         check("receiver", RX_UART);
         check("air unit", OSD_UART);
     }

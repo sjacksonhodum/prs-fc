@@ -22,6 +22,7 @@ constexpr uint8_t VERSION = 1;
 constexpr uint8_t SUB_FAST   = 0x46;  // 'F'  flight dynamics, high rate
 constexpr uint8_t SUB_STATUS = 0x53;  // 'S'  GPS / maxima / health, lower rate
 constexpr uint8_t SUB_EVENT  = 0x45;  // 'E'  text event (apogee, errors, acks)
+constexpr uint8_t SUB_RADIO  = 0x4C;  // 'L'  rocket LoRa radio -> FC: budget + uplink stats (RadioStatus)
 
 // MSP command id used for our uplink commands (unused by Betaflight)
 constexpr uint8_t MSP_ROCKET_CMD = 250;
@@ -113,6 +114,7 @@ enum Command : uint8_t {
     CMD_REBOOT      = 7,   // needs key, PAD/LANDED only
     CMD_ARM         = 8,   // arg 1 = arm launch detection, 0 = disarm (PAD only)
     CMD_SIM_START   = 9,   // needs key, PAD only: run simulated flight (bench test)
+    CMD_RECORD      = 10,  // arg 1 = start recording (DVR / air unit), 0 = stop
 };
 constexpr uint16_t DANGER_KEY = 0x5AFE;   // required for erase / reboot / sim
 
@@ -183,6 +185,17 @@ struct CommandMsg {
     uint8_t  seq;
 };
 
+// Sent by the rocket-side LoRa radio (Heltec, lora/) to the FC a few times a
+// second, inside a CRSF 0x80 frame. The FC paces its telemetry to `budget_bps`.
+struct RadioStatus {             // SUB_RADIO
+    uint16_t budget_bps;         // bytes/s the radio can carry with its settings
+    int8_t   gnd_rssi_dbm;       // ground station as heard by the rocket
+    int8_t   gnd_snr_db;
+    uint8_t  up_lq;              // % of ground heartbeats heard (last ~10 s)
+    uint8_t  flags;              // bit0 radio OK
+};
+constexpr size_t RADIO_SIZE = 1 + 2 + 1 + 1 + 1 + 1;   // 7
+
 // Encode into a buffer (payload of a CRSF 0x80 frame). Returns bytes written.
 size_t encodeFast(const FastTelemetry& t, uint8_t* out, size_t cap);
 size_t encodeStatus(const StatusTelemetry& t, uint8_t* out, size_t cap);
@@ -191,6 +204,8 @@ size_t encodeEvent(const EventMsg& e, uint8_t* out, size_t cap);
 bool decodeFast(const uint8_t* p, size_t n, FastTelemetry& t);
 bool decodeStatus(const uint8_t* p, size_t n, StatusTelemetry& t);
 bool decodeEvent(const uint8_t* p, size_t n, EventMsg& e);
+size_t encodeRadio(const RadioStatus& r, uint8_t* out, size_t cap);
+bool decodeRadio(const uint8_t* p, size_t n, RadioStatus& r);
 
 // Commands: build a full CRSF frame (MSP_WRITE wrapper). Returns frame size.
 size_t buildCommandFrame(const CommandMsg& c, uint8_t* out, size_t cap);

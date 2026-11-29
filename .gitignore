@@ -12,3 +12,6 @@ firmware/.pio/
 
 # ground receiver
 ground/__pycache__/
+
+# LoRa radios (Heltec V3)
+lora/.pio/

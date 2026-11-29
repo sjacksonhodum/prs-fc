@@ -5,23 +5,29 @@
 #pragma once
 
 // ---------------------------------------------------------------- radio link
-// How the ExpressLRS receiver is set up (ELRS web UI -> "Serial Protocol"):
-//   LINK_MODE_CRSF    : normal CRSF. Telemetry shows on the handset AND can be
-//                       mirrored to a PC over the handset's USB (EdgeTX
-//                       "Telemetry Mirror"). Recommended.
-//   LINK_MODE_AIRPORT : ELRS "Airport" transparent serial. Plug the TX module
-//                       into the PC by USB; full two-way link, no handset.
+// What is wired to the link UART (RX_UART):
+//   LINK_MODE_LORA    : a Heltec V3 running the PRS LoRa "rocket" firmware
+//                       (lora/ in this repo, flash it from the web flasher).
+//                       Main link: full telemetry down, every command up,
+//                       several kB/s, tens of km line of sight. Default.
+//   LINK_MODE_CRSF    : an ExpressLRS receiver, normal CRSF (benched for now:
+//                       ~150 B/s of telemetry, needs the handset switched on).
+//   LINK_MODE_AIRPORT : ELRS "Airport" transparent serial.
+// All three carry the same frames (lib/RocketCore/src/rocket_proto.h).
 #define LINK_MODE_CRSF     0
 #define LINK_MODE_AIRPORT  1
-#define LINK_MODE          LINK_MODE_CRSF
+#define LINK_MODE_LORA     2
+#define LINK_MODE          LINK_MODE_LORA
 
-// Which FC UART the receiver is wired to: 1 = T1/R1, 2 = T2/R2, 3 = T3/R3,
-// 7 = T7/R7 (the DJI plug's data pins). Receiver TX -> FC R<n>, receiver RX -> FC T<n>.
+// Which FC UART the receiver / Heltec is wired to: 1 = T1/R1, 2 = T2/R2,
+// 3 = T3/R3, 7 = T7/R7 (the DJI plug's data pins).
+// Heltec pin 7 (TX) -> FC R<n>, Heltec pin 6 (RX) -> FC T<n>, 5V, GND.
 #define RX_UART            7
 // Which UART the DJI/Walksnail/HDZero air unit's MSP wires use (must differ
 // from RX_UART). With the receiver on UART7, wire the air unit's TX -> R2, RX -> T2.
 #define OSD_UART           2
 
+#define LORA_BAUD          230400   // FC <-> rocket Heltec (lora/src/config.h LINK_BAUD)
 #define CRSF_BAUD          420000   // ELRS default for CRSF
 #define AIRPORT_BAUD       420000   // receiver <-> FC speed in Airport = the RX's "rcvr-uart-baud"
                                      // (the TX module's airport-uart-baud, 460800, is only its USB side)
@@ -34,6 +40,10 @@
 // Re-measure after changing ELRS settings: ground/link_test.py, or the FC
 // console command "tlmrate N" to try budgets without reflashing.
 #define TELEMETRY_BYTES_PER_SEC   140
+// LoRa: the rocket Heltec tells the FC how many bytes per second its radio
+// settings can carry (it measures time on air). This is only the starting
+// value until the first report arrives.
+#define LORA_START_BYTES_PER_SEC  400
 
 // Arming = "launch ready": starts recording (the DJI air unit records while
 // the FC is recording, see OSD_ARM_REPORT) and the pad beeps. Launch detection

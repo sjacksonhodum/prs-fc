@@ -585,6 +585,11 @@ textarea.input { height: auto; padding: 8px 9px; resize: vertical; }
 .dropzone { border: 1px dashed var(--line-2); border-radius: var(--r); padding: 26px; text-align: center; color: var(--text-3); cursor: pointer; transition: border-color 0.12s, background 0.12s; }
 .dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--accent-bg); color: var(--text-2); }
 .dropzone b { color: var(--text); }
+.device-pick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.device-card { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-1); color: var(--text-2); cursor: pointer; transition: border-color 0.12s, background 0.12s; font: inherit; }
+.device-card:hover { border-color: var(--line-2); }
+.device-card.active { border-color: var(--accent); background: var(--accent-bg); color: var(--text); }
+@media (max-width: 760px) { .device-pick { grid-template-columns: 1fr; } }
 
 /* ---------- dashboard ---------- */
 .dash { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; }

@@ -27,14 +27,23 @@ Configs saved for boards that no longer exist (F722, custom) load with the Foxee
 | LOG_LIST / READ / ERASE | `flashlog` | One log, `FLASH`, in the raw 64-byte record format. `web/src/shared/prs3.js` converts it to PRSLOG1 for plotting. Erase = whole flash, pad/landed only |
 | CLI | `console::execLine` | Every console command except `dump` |
 | REBOOT | `sys::reboot` / `sys::rebootToDfu` | Refused in flight |
-| DOWNLINK | link counters | No per-frame hex yet |
+| DOWNLINK | link counters, per-frame stats | `mode` (lora / crsf / airport), `radioAgeMs` (last report from the rocket Heltec), each frame type's rate, count and last bytes |
 | GPS_SV, OSD_FONT_WRITE, SIM | empty / refused | No satellite list from the GPS driver; no analog OSD chip; the simulator protocol is sim-only |
 
 Tests: `make -C firmware/test/host msp` compiles the real `msp_host.cpp` on the PC with stubbed drivers and checks every reply with the configurator's parsers. On hardware: `cd web && npm run conformance -- --port /dev/tty.usbmodem*`.
 
-## 3. ELRS link
+## 3. Radio link
 
-The firmware's link is unchanged. The web side now speaks it:
+`LINK_MODE` in `firmware/include/config.h` selects what is on the link UART (`RX_UART`). Every mode carries the same frames (`lib/RocketCore/src/rocket_proto.h`).
+
+**LoRa (default, `LINK_MODE_LORA`).** A Heltec V3 running `lora/` (rocket env) sits on the UART at 230400 baud.
+- It sends the FC a `RadioStatus` frame (custom `0x80`, sub-type `L`) four times a second. The frame carries the byte budget its radio settings allow, the ground RSSI and SNR, and the uplink LQ.
+- `link.cpp` paces telemetry to that budget and uses a LoRa schedule: fast and status frames only (3:1 in flight, 1:1 on the ground), no standard CRSF sensor frames.
+- "Link up" (`F_LINK`) means the ground radio is heard.
+- Commands arrive as the same `MSP_WRITE` frames as over ELRS. `CMD_RECORD` (10) was added for start and stop recording.
+- See `lora/README.md`.
+
+**ELRS (`LINK_MODE_CRSF`, benched).** The web side speaks it:
 - `web/src/shared/prs3.js` decodes the custom `0x80` frames (fast, status, event) and builds the `MSP_WRITE` command frame
 - `web/src/shared/groundlink.js` feeds these frames into the Ground station
 - `web/src/core/gshub.js` sends commands over ELRS when that's the only uplink, and matches the firmware's CMD ACK / REFUSED events to the command log

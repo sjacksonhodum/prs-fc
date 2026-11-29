@@ -145,18 +145,19 @@ export default {
     };
     const foxBody = h('tbody');
     const foxStats = h('span', { class: 'panel-sub' });
-    const foxPanel = panel('ELRS downlink', { cls: 'flush', sub: 'What the Foxeer firmware sent to the receiver', actions: foxStats },
+    const foxTitle = h('span', 'Radio downlink');
+    const foxPanel = panel(foxTitle, { cls: 'flush', sub: 'What the Foxeer firmware sent to its radio', actions: foxStats },
       h('table', { class: 'table table-compact' },
         h('thead', h('tr', h('th', 'Frame'), h('th', { class: 'n' }, 'Rate'), h('th', { class: 'n' }, 'Sent'), h('th', { class: 'n' }, 'Last'), h('th', 'Last bytes'))), foxBody),
       h('p', { class: 'small muted', style: { padding: '10px 14px' } },
-        'The byte budget (TELEMETRY_BYTES_PER_SEC in config.h, or "tlmrate N" in the CLI until reboot) must stay under what ELRS carries: about 150 B/s at 250 Hz with Telem Ratio 1:2. Frames only go out while the receiver is connected and powered.'));
+        'LoRa (default): the rocket radio reports how many bytes/s its settings carry and the FC sends exactly that, so the budget follows the radio settings. ELRS (LINK_MODE_CRSF in config.h): the budget is TELEMETRY_BYTES_PER_SEC, about 150 B/s at 250 Hz with Telem Ratio 1:2.'));
 
     // Decoded values from a Foxeer custom frame, as table rows.
     function customRows(hex, age) {
       const f = fromHex(hex);
       if (f[2] !== CRSF_CUSTOM) return [];
       const m = decodeCustom(f.subarray(3, f[1] + 1));
-      const src = 'Rocket frame (bridge)';
+      const src = 'Rocket frame';
       if (m?.type === 'fast') return [['State', FLIGHT_STATES[m.state] || '?'], ['Alt', `${m.alt.toFixed(1)} m`], ['VSpd', `${m.vel.toFixed(1)} m/s`], ['Tilt', `${m.tilt.toFixed(1)} °`], ['Vbat', `${m.vbat.toFixed(2)} V`]].map(([n, v]) => ({ name: n, value: v, src, age }));
       if (m?.type === 'status') return [['GPS', `${m.lat.toFixed(6)}, ${m.lon.toFixed(6)}`], ['Sats', `${m.sats} (fix ${m.fixType})`], ['MaxAlt', `${m.maxAlt.toFixed(1)} m`], ['Pad', `${m.padDist} m @ ${m.padBearing}°`], ['Up LQ', `${m.lq} %`]].map(([n, v]) => ({ name: n, value: v, src, age }));
       if (m?.type === 'event') return [{ name: 'Event', value: m.text, src, age }];
@@ -192,7 +193,12 @@ export default {
       const rows = [];
       if (fc.readOnly) {
         const frames = Object.entries(d.crsf.frames);
-        fill(foxStats, `${d.crsf.mode?.toUpperCase() || 'CRSF'} · budget ${d.crsf.bytesPerSec ?? '?'} B/s · ${d.crsf.txFrames ?? 0} frames · receiver ${d.crsf.linkUp ? 'linked' : 'not linked'}`);
+        const lora = d.crsf.mode === 'lora';
+        const radioOk = d.crsf.radioAgeMs != null && d.crsf.radioAgeMs < 2000;
+        fill(foxTitle, lora ? 'LoRa downlink' : 'ELRS downlink');
+        fill(foxStats, lora
+          ? `LoRa · rocket radio ${radioOk ? 'OK' : 'not heard'} · budget ${d.crsf.bytesPerSec ?? '?'} B/s · ${d.crsf.txFrames ?? 0} frames · ground ${d.crsf.linkUp ? 'heard' : 'not heard'}`
+          : `${d.crsf.mode?.toUpperCase() || 'CRSF'} · budget ${d.crsf.bytesPerSec ?? '?'} B/s · ${d.crsf.txFrames ?? 0} frames · receiver ${d.crsf.linkUp ? 'linked' : 'not linked'}`);
         fill(foxBody, frames.length
           ? frames.map(([k, f]) => h('tr', { style: { opacity: f.ageMs > 3000 ? 0.45 : 1 } },
             h('td', {}, h('div', {}, FOX_FRAMES[k]?.[0] || k), h('div', { class: 'tiny muted' }, FOX_FRAMES[k]?.[1] || '')),
@@ -200,7 +206,7 @@ export default {
             h('td', { class: 'n mono' }, f.count),
             h('td', { class: 'n small muted' }, ago(f.ageMs)),
             h('td', { class: 'mono tiny muted', title: f.hex, style: { maxWidth: '320px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, f.hex)))
-          : h('tr', h('td', { colspan: 5, class: 'muted small', style: { padding: '12px 14px' } }, 'Nothing sent yet. Is the ELRS receiver powered and wired to the receiver UART?')));
+          : h('tr', h('td', { colspan: 5, class: 'muted small', style: { padding: '12px 14px' } }, d.crsf.mode === 'lora' ? 'Nothing sent yet. Is the rocket Heltec powered and wired to the link UART (its pin 7 to the FC R pad, pin 6 to T)?' : 'Nothing sent yet. Is the ELRS receiver powered and wired to the receiver UART?')));
         for (const [k, f] of frames) {
           if (['fast', 'status', 'event'].includes(k)) { rows.push(...customRows(f.hex, f.ageMs)); continue; }
           const dec = decodeCrsf(fromHex(f.hex));

@@ -1,8 +1,9 @@
 // Ground-station hub: every way of hearing the rocket, merged into one state.
 //
 //   usb   - the FC itself over USB (bench / pad), full telemetry
-//   lora  - LoRa ground receiver on its own USB serial port, long range,
-//           and the only radio uplink for commands
+//   lora  - the PRS LoRa ground radio (Heltec V3, lora/) on its own USB
+//           serial port: the main link. Carries the FC's full telemetry
+//           frames down and every radio command up
 //   elrs  - CRSF frames over the radio's USB port: EdgeTX "Telemetry Mirror",
 //           or the rktlnk.lua bridge (radio/), which also carries commands up
 //           to the Foxeer firmware
@@ -13,7 +14,7 @@ import { Emitter } from './emitter.js';
 import { fc } from './fc.js';
 import { FLAG } from '../shared/constants.js';
 import { parseReceiverLine, loraToFields, crsfToFields, CrsfStream } from '../shared/groundlink.js';
-import { GS_COMMANDS, encodeCommand } from '../shared/lora.js';
+import { GS_COMMANDS } from '../shared/lora.js';
 import { fromHex, toHex } from '../shared/crsf.js';
 import { buildCommandFrame, EVENT_CODES } from '../shared/prs3.js';
 
@@ -142,6 +143,7 @@ class GroundHub extends Emitter {
 
   #fromLoraBytes(bytes, rssi, snr) {
     const L = this.links.lora;
+    if (bytes[0] === 0xc8) return this.#fromLoraCrsf(bytes, rssi, snr);
     if (bytes[0] !== 0x50) return;
     const f = loraToFields(bytes);
     if (!f || !f.crcOk) {
@@ -150,6 +152,33 @@ class GroundHub extends Emitter {
     }
     delete f.crcOk;
     this.#ingest('lora', { ...f, loraRssi: rssi ?? undefined, loraSnr: snr ?? undefined }, { rssi, snr });
+  }
+
+  // PRS LoRa radios: each packet holds whole CRSF frames from the FC.
+  #fromLoraCrsf(bytes, rssi, snr) {
+    const frames = [];
+    new CrsfStream((f) => frames.push(f)).push(bytes);
+    if (!frames.length) { this.links.lora.errors++; return; }
+    for (const frame of frames) {
+      let f;
+      try {
+        f = crsfToFields(frame);
+      } catch {
+        this.links.lora.errors++;
+        continue;
+      }
+      if (!f) continue;
+      if (f.event) { this.#radioEvent('lora', f.event); continue; }
+      this.#ingest('lora', { ...f, loraRssi: rssi ?? undefined, loraSnr: snr ?? undefined }, { rssi, snr });
+    }
+  }
+
+  // "STAT rx=.. lost=.. crc=.. rssi=.. snr=.. age=.. up=.. loss=.." from the ground radio
+  #loraStat(line) {
+    const st = {};
+    for (const m of line.matchAll(/(\w+)=(-?[\d.]+)/g)) st[m[1]] = Number(m[2]);
+    this.links.lora.stat = st;
+    this.emit('links');
   }
 
   #fromCrsf(frame) {
@@ -161,38 +190,40 @@ class GroundHub extends Emitter {
       return;
     }
     if (!f) return;
-    if (f.event) return this.#elrsEvent(f.event);
+    if (f.event) return this.#radioEvent('elrs', f.event);
     this.#ingest('elrs', f, f.rssi != null ? { rssi: f.rssi } : {});
   }
 
-  // Event text from the Foxeer firmware over ELRS. Each is sent ~3 times for
-  // reliability, so repeats (same seq) are dropped. Command ACK / REFUSED
-  // events close out the matching entry in the command log.
-  #elrsEvent(e) {
-    const L = this.links.elrs;
+  // Event text from the Foxeer firmware over LoRa or ELRS. Each is sent ~3
+  // times for reliability, so repeats (same seq) are dropped. Command ACK /
+  // REFUSED events close out the matching entry in the command log.
+  #radioEvent(kind, e) {
+    const L = this.links[kind];
     if (L.lastEventSeq === e.seq && L.lastEventText === e.text) return;
     L.lastEventSeq = e.seq;
     L.lastEventText = e.text;
     L.log.push(e.text);
     if (L.log.length > 50) L.log.shift();
     if (e.code === 12 || e.code === 13) {
-      const entry = this.cmdLog.find((c) => c.via === 'elrs' && c.elrsCmd === e.value && c.state === 'sent');
+      const entry = this.cmdLog.find((c) => c.via === kind && c.elrsCmd === e.value && c.state === 'sent');
       if (entry) {
         entry.state = e.code === 12 ? 'ACK' : `refused: ${e.text.replace(/^CMD \d+ REFUSED: /, '')}`;
         this.emit('command', entry);
       }
     }
-    this.emit('elrs-event', { ...e, name: EVENT_CODES[e.code] });
+    this.emit('elrs-event', { ...e, kind, name: EVENT_CODES[e.code] });
   }
 
   // ---- links ------------------------------------------------------------------
-  async connectSerial(kind, baudRate = 115200) {
+  // The PRS LoRa ground radio talks at 460800 (USB-CDC receivers ignore the rate).
+  async connectSerial(kind, baudRate = kind === 'lora' ? 460800 : 115200) {
     if (!('serial' in navigator)) throw new Error('Web Serial needs Chrome or Edge');
     const port = await navigator.serial.requestPort();
     await this.disconnect(kind);
     const L = this.links[kind];
     const io = kind === 'lora'
       ? new SerialLines(port, (line) => {
+        if (line.startsWith('STAT ')) return this.#loraStat(line);
         const p = parseReceiverLine(line);
         if (p.comment) { L.log.push(p.comment); if (L.log.length > 50) L.log.shift(); return; }
         this.#fromLoraBytes(p.bytes, p.rssi, p.snr);
@@ -288,7 +319,7 @@ class GroundHub extends Emitter {
     const via = this.uplink();
     if (!via) throw new Error('No uplink: connect the FC over USB, a LoRa receiver, or the radio (ELRS bridge)');
     if (via === 'elrs' && !def.elrs) throw new Error(`${def.label} is not available over ELRS`);
-    if (via === 'lora' && def.lora === false) throw new Error(`${def.label} is not available over LoRa`);
+    if (via === 'lora' && this.links.lora.mode === 'sim' && def.lora === false) throw new Error(`${def.label} is not available over LoRa`);
     const entry = { at: Date.now(), label: def.label + (def.arg ? ` ${arg + 1}` : ''), via, seq: (this.cmdSeq = (this.cmdSeq + 1) & 0xff) };
     if (via === 'elrs') {
       // CRSF MSP_WRITE frame; the radio bridge pushes it to the ELRS module and
@@ -297,8 +328,12 @@ class GroundHub extends Emitter {
       await this.links.elrs.io.write(buildCommandFrame({ cmd: def.elrs.cmd, arg: def.elrs.arg, seq: entry.seq }));
       entry.state = 'sent';
     } else if (via === 'lora' && this.links.lora.mode === 'serial') {
-      const pkt = encodeCommand(def.id, arg, entry.seq, fc.config?.telemetry?.lora?.key ?? 0);
-      await this.links.lora.io.write(`TX:${toHex(pkt).replace(/ /g, '').toUpperCase()}\n`);
+      // The ground radio repeats it in the rocket's listen windows until the
+      // FC's ACK / REFUSED event comes back down.
+      if (!def.elrs) throw new Error(`${def.label} is not available on this firmware`);
+      entry.elrsCmd = def.elrs.cmd;
+      const frame = buildCommandFrame({ cmd: def.elrs.cmd, arg: def.elrs.arg, seq: entry.seq });
+      await this.links.lora.io.write(`TX:${toHex(frame).replace(/ /g, '')}\n`);
       entry.state = 'sent';
     } else {
       // USB, or the simulated LoRa link (which adds radio latency)

@@ -25,7 +25,7 @@ Or flash from the browser: `cd ../web && npm run firmware:release`, then the **F
 | `src/main.cpp` | Main loop: sensors → flight computer → link, OSD, logger, I/O, console |
 | `src/imu.* baro.* gps.* power.* beeper.*` | Drivers: MPU6000 / MPU6500 / ICM42688P (SPI2), DPS310 (I2C1), u-blox / NMEA GPS (UART6), ADC, buzzer |
 | `src/flashlog.* logger.*` | W25Q128 16 MB append-only log, 100 Hz in flight, 1.5 s pre-launch |
-| `src/link.*` | **ELRS receiver (CRSF)**: telemetry down, commands up. See "Radio link" below |
+| `src/link.*` | **Radio link** (LoRa radio by default, or an ELRS receiver): telemetry down, commands up. See "Radio link" below |
 | `src/osd.*` | MSP DisplayPort OSD for DJI O3 / O4, Vista, Walksnail, HDZero |
 | `src/system.*` | Watchdog, reset cause, warm restart from RTC backup registers, DFU jump |
 | `src/console.*` | USB text console (`help`) |
@@ -45,7 +45,7 @@ Or flash from the browser: `cd ../web && npm run firmware:release`, then the **F
 | IMU (SPI2) | on board | PB13/14/15, CS PB12 |
 | Baro DPS310 (I2C1) | on board | PB8 / PB9 |
 | Log flash W25Q128 (SPI3) | on board | PC10/11/12, CS PA15 |
-| **ELRS receiver** (default) | DJI plug **T7/R7** | UART7 PE8 / PE7 |
+| **LoRa rocket radio** (Heltec V3, default) or ELRS receiver | DJI plug **T7/R7**: Heltec pin 7 → R7, pin 6 → T7, 5V, GND | UART7 PE8 / PE7 |
 | DJI / Walksnail / HDZero MSP (default) | **T2/R2** | USART2 PA2 / PA3 |
 | GPS | **T6/R6** | USART6 PC6 / PC7 |
 | Battery / current | main pads | PC3 / PC2 (ADC3) |
@@ -55,15 +55,20 @@ Or flash from the browser: `cd ../web && npm run firmware:release`, then the **F
 
 The receiver can move to T1/R1, T2/R2 or T3/R3 and the air unit to T1/R1 or the DJI plug: `RX_UART` / `OSD_UART` in `config.h`. The motor-pad map was read out of this board's own Betaflight config.
 
-## Radio link (ExpressLRS)
+## Radio link
 
-Carried over unchanged from ProjectRocketship-3:
+`LINK_MODE` in `config.h` picks what is on the link UART:
 
-- **Receiver protocol:** CRSF at 420000 baud (ELRS receiver "Serial Protocol" = CRSF), or ELRS Airport (`LINK_MODE` in `config.h`).
+- **`LINK_MODE_LORA` (default):** a Heltec V3 running [`../lora/`](../lora/) at 230400 baud. The radio reports its byte budget four times a second (a `RadioStatus` frame, sub-type `L`), and the FC sends exactly that much: fast and status frames 3:1 in flight, 1:1 on the ground, and events. Commands come back as the same `MSP_WRITE` frames as below. The console `status` command shows `LoRa radio OK` and the budget.
+- **`LINK_MODE_CRSF` (ExpressLRS, benched)** and **`LINK_MODE_AIRPORT`:** carried over unchanged from ProjectRocketship-3, as described below.
+
+ExpressLRS details:
+
+- **Receiver protocol:** CRSF at 420000 baud (ELRS receiver "Serial Protocol" = CRSF), or ELRS Airport.
 - **Downlink:** a byte budget (`TELEMETRY_BYTES_PER_SEC`, 140 B/s for 250 Hz at Telem Ratio 1:2) spread over a schedule of frames:
   - standard CRSF GPS, battery, baro altitude and flight mode, so the handset shows coordinates, altitude and state on its own telemetry screen
   - custom `0x80` frames: `F` fast (altitude, speed, IMU, attitude, battery), `S` status (GPS, maxima, link, health), `E` events (sent 3×)
-- **Uplink:** commands inside a CRSF `MSP_WRITE` frame (MSP command 250): ping, zero altitude, log on/off, find-me buzzer, arm, plus erase / reboot / sim behind a key. Duplicates (same sequence number) are ACKed but not run twice.
+- **Uplink:** commands inside a CRSF `MSP_WRITE` frame (MSP command 250): ping, zero altitude, log on/off, find-me buzzer, arm, record start/stop, plus erase / reboot / sim behind a key. Duplicates (same sequence number) are ACKed but not run twice.
 - **Ground side:** the EdgeTX bridge script in [`../radio/`](../radio/) passes both directions over the radio's USB port. The web configurator's Ground station reads it (Links › ELRS), and so do `tools/ground/*.py`.
 - **Formats:** `lib/RocketCore/src/rocket_proto.h`. Mirrors: `web/src/shared/prs3.js` and `tools/ground/rocket_protocol.py`. Keep all three in sync; `web/test/prs3.test.js` uses byte vectors from the C++ encoder.
 

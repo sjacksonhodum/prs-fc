@@ -280,7 +280,9 @@ void downlink(JsonOut& j) {
   j.open('{');
   j.key("crsf").open('{');
   j.key("enabled").vbool(true);
-  j.key("mode").vstr(LINK_MODE == LINK_MODE_AIRPORT ? "airport" : "crsf");
+  j.key("mode").vstr(LINK_MODE == LINK_MODE_LORA ? "lora" : LINK_MODE == LINK_MODE_AIRPORT ? "airport" : "crsf");
+  j.key("radioAgeMs");   // LoRa: last report from the rocket Heltec
+  if (R.link.lastRadioMs) j.vint(now - R.link.lastRadioMs); else j.vnull();
   j.key("slotHz").vnum(link::rate() / 25.0, 1);          // ~25 B per frame on average
   j.key("bytesPerSec").vint(link::rate());
   j.key("linkUp").vbool(linkUp());
@@ -306,7 +308,7 @@ void downlink(JsonOut& j) {
   j.close('}');
   j.close('}');
   j.key("lora").open('{');
-  j.key("enabled").vbool(false);
+  j.key("enabled").vbool(LINK_MODE == LINK_MODE_LORA);
   j.close('}');
   j.close('}');
 }
@@ -335,7 +337,8 @@ void config(JsonOut& j, const char* only) {
     for (uint8_t id : ids) {
       const char* fn = "none";
       uint32_t baud = 115200;
-      if (id == RX_UART) { fn = "serialrx"; baud = LINK_MODE == LINK_MODE_AIRPORT ? AIRPORT_BAUD : CRSF_BAUD; }
+      if (id == RX_UART && LINK_MODE == LINK_MODE_LORA) { fn = "lora"; baud = LORA_BAUD; }
+      else if (id == RX_UART) { fn = "serialrx"; baud = LINK_MODE == LINK_MODE_AIRPORT ? AIRPORT_BAUD : CRSF_BAUD; }
       else if (id == OSD_UART) { fn = "displayport"; baud = OSD_BAUD; }
       else if (id == 6) { fn = "gps"; baud = GPS_BAUD; }
       j.open('{').key("id").vint(id).key("function").vstr(fn).key("baud").vint(baud).close('}');
@@ -344,7 +347,7 @@ void config(JsonOut& j, const char* only) {
   }
   if (want("receiver")) {
     j.key("receiver").open('{');
-    j.key("protocol").vstr(LINK_MODE == LINK_MODE_AIRPORT ? "airport" : "crsf");
+    j.key("protocol").vstr(LINK_MODE == LINK_MODE_LORA ? "lora" : LINK_MODE == LINK_MODE_AIRPORT ? "airport" : "crsf");
     j.key("uart").vint(RX_UART);
     j.key("pads").vstr(CRSF_PAD_NAMES);
     j.key("failsafeMs").vint(1500);
@@ -377,9 +380,10 @@ void config(JsonOut& j, const char* only) {
         .key("preTriggerMs").vint(LOG_PRETRIGGER_MS).close('}');
   }
   if (want("telemetry")) {
-    j.key("telemetry").open('{').key("crsf").open('{').key("enabled").vbool(true)
+    j.key("telemetry").open('{').key("crsf").open('{').key("enabled").vbool(LINK_MODE != LINK_MODE_LORA)
         .key("bytesPerSec").vint(link::rate()).close('}')
-        .key("lora").open('{').key("enabled").vbool(false).close('}').close('}');
+        .key("lora").open('{').key("enabled").vbool(LINK_MODE == LINK_MODE_LORA)
+        .key("bytesPerSec").vint(link::rate()).close('}').close('}');
   }
   if (want("osd")) {
     j.key("osd").open('{').key("enabled").vbool(true).key("mode").vstr("digital").key("digitalSystem").vstr("dji")

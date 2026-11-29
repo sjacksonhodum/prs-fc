@@ -137,6 +137,7 @@ bool runCommand(const CommandMsg& c, const char* src) {
     case CMD_LOG_START: R.forceLog = true; break;
     case CMD_LOG_STOP: R.forceLog = false; break;
     case CMD_FINDME: R.findMe = c.arg != 0; break;
+    case CMD_RECORD: io::setRecording(c.arg != 0); break;
     case CMD_ARM:
         // Arm only on the pad; disarm anywhere on the ground (incl. after landing).
         if (c.arg != 0 && st != FlightState::PAD) { ok = false; why = "NOT ON PAD"; break; }

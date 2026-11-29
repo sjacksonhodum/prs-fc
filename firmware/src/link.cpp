@@ -18,7 +18,7 @@ static float s_budget = 0;
 static uint8_t s_slot = 0;
 static uint8_t s_fastSeq = 0, s_statusSeq = 0;
 static uint32_t s_rawRx = 0;
-static float s_bytesPerSec = TELEMETRY_BYTES_PER_SEC;
+static float s_bytesPerSec = LINK_MODE == LINK_MODE_LORA ? LORA_START_BYTES_PER_SEC : TELEMETRY_BYTES_PER_SEC;
 static uint32_t s_baud = 0;
 
 // Event repeat queue
@@ -35,6 +35,10 @@ static const Slot FLIGHT_SCHED[] = {S_FAST, S_FAST, S_GPS, S_FAST, S_FAST, S_STA
                                     S_FAST, S_FAST, S_MODE, S_FAST, S_FAST, S_BARO};
 // On the ground: GPS + status matter more (recovery, pad checks).
 static const Slot GROUND_SCHED[] = {S_STATUS, S_GPS, S_FAST, S_MODE, S_BATT, S_STATUS, S_GPS, S_FAST, S_BARO};
+// LoRa carries kB/s and only goes to our own ground station, which reads
+// everything from the fast + status frames: no standard CRSF sensor frames.
+static const Slot LORA_FLIGHT_SCHED[] = {S_FAST, S_FAST, S_FAST, S_STATUS};
+static const Slot LORA_GROUND_SCHED[] = {S_FAST, S_STATUS};
 
 static size_t buildFrame(Slot s, crsf::FrameBuilder& b);
 
@@ -61,7 +65,7 @@ static void noteSent(int kind, const uint8_t* f, size_t n) {
 namespace link {
 
 void begin() {
-    s_baud = LINK_MODE == LINK_MODE_AIRPORT ? AIRPORT_BAUD : CRSF_BAUD;
+    s_baud = LINK_MODE == LINK_MODE_LORA ? LORA_BAUD : LINK_MODE == LINK_MODE_AIRPORT ? AIRPORT_BAUD : CRSF_BAUD;
     ser.begin(s_baud);
     s_lastBudgetMs = millis();
 }
@@ -105,9 +109,29 @@ void queueEvent(const EventMsg& e) {
 
 static void handleFrame() {
     uint32_t now = millis();
-    R.link.lastFrameMs = now;
     const uint8_t* p = parser.payload();
     size_t n = parser.payloadLen();
+    if (parser.type() == crsf::T_CUSTOM) {
+        // The rocket LoRa radio's report: how fast we may send, and how well
+        // it hears the ground station. "Link up" means the ground is heard,
+        // not just that the radio module is alive.
+        RadioStatus rs;
+        if (decodeRadio(p, n, rs)) {
+            R.link.lastRadioMs = now;
+            if (rs.budget_bps >= 20) s_bytesPerSec = rs.budget_bps > 8000 ? 8000 : rs.budget_bps;
+            if (rs.up_lq) {
+                R.link.lastFrameMs = now;
+                R.link.lq = rs.up_lq;
+                R.link.rssiDbm = rs.gnd_rssi_dbm;
+                R.link.snr = rs.gnd_snr_db;
+                R.link.lastStatsMs = now;
+            } else {
+                R.link.lq = 0;
+            }
+        }
+        return;
+    }
+    R.link.lastFrameMs = now;
     switch (parser.type()) {
     case crsf::T_LINK_STATS: {
         crsf::LinkStats ls;
@@ -181,8 +205,15 @@ void poll() {
     int kind = K_EVENT;
     if (n == 0) {
         bool flight = R.fc.inFlight();
-        const Slot* sched = flight ? FLIGHT_SCHED : GROUND_SCHED;
-        size_t len = flight ? sizeof(FLIGHT_SCHED) : sizeof(GROUND_SCHED);
+        const Slot* sched;
+        size_t len;
+        if (LINK_MODE == LINK_MODE_LORA) {
+            sched = flight ? LORA_FLIGHT_SCHED : LORA_GROUND_SCHED;
+            len = flight ? sizeof(LORA_FLIGHT_SCHED) : sizeof(LORA_GROUND_SCHED);
+        } else {
+            sched = flight ? FLIGHT_SCHED : GROUND_SCHED;
+            len = flight ? sizeof(FLIGHT_SCHED) : sizeof(GROUND_SCHED);
+        }
         Slot s = sched[s_slot % len];
         n = buildFrame(s, b);
         if (n == 0) { s_slot++; return; }
