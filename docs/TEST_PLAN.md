@@ -2,15 +2,15 @@
 
 The configurator and simulator are done. Everything below is about making real firmware behave like the simulator, then proving it on the bench, on the ground, and in the air. Each stage has an exit test, and you don't move on until it passes.
 
-## Stage 0 — Bring the old project in (1–2 days)
+## Stage 0 — Bring the old project in ✅ (2026-11-28)
 
-- Copy the existing ELRS / Foxeer firmware into `firmware/`. Get it building as-is.
-- Read the real board targets (pins, timers, buses) into `BOARD_TARGETS` in `web/src/shared/constants.js`. That replaces every placeholder pin in the UI.
-- **Exit:** the old firmware builds and runs unchanged, and the UI shows the board's real pins.
+- The ProjectRocketship-3 Foxeer H743 firmware is now `firmware/` and builds as-is (flight core, sensors, ELRS link, DJI OSD, flash log).
+- `BOARD_TARGETS` holds only the Foxeer H743, with the motor/timer pads read out of the board's own Betaflight config.
+- **Exit:** met. Builds, 320 host tests pass, the UI shows the board's real pins.
 
-## Stage 1 — Protocol first (3–5 days)
+## Stage 1 — Protocol first (bridge done, needs the board)
 
-Implement the MSP v2 commands in `docs/PROTOCOL.md` before any flight logic. Start with stubbed values: FC_INFO, TELEMETRY (zeros are fine), CONFIG_GET/SET/SAVE, STATUS, CLI.
+`firmware/src/msp_host.cpp` implements the MSP v2 commands in `docs/PROTOCOL.md` on top of the flight core: FC_INFO, TELEMETRY, STATUS, CONFIG_GET (read-only), COMMAND, CLI, LOG_LIST/READ/ERASE, REBOOT. `make -C firmware/test/host msp` checks it on the PC with the configurator's own parsers. Still to do on hardware:
 
 ```sh
 cd web && npm i -D serialport

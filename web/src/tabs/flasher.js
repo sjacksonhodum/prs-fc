@@ -2,11 +2,11 @@ import { h, text, fmt, fill } from '../ui/dom.js';
 import { panel, field, select, toggle, button } from '../ui/components.js';
 import { pageHeader, notice } from '../ui/page.js';
 import { toast, confirmDialog } from '../ui/toast.js';
-import { BOARD_TARGETS } from '../shared/constants.js';
+import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
 
-const opts = { target: 'FOXEER_F722_V4', fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator) };
+const opts = { target: DEFAULT_TARGET, fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator) };
 let image = null;
 
 export default {
@@ -17,13 +17,10 @@ export default {
   offline: true,
   mount(root, ctx) {
     const { fc } = ctx;
-    if (fc.connected) {
-      opts.target = fc.config.board.target in BOARD_TARGETS ? fc.config.board.target : opts.target;
-      if (fc.sim) opts.simulated = true;
-    }
+    if (fc.connected && fc.sim) opts.simulated = true;
     const usb = DfuDevice.supported();
 
-    root.append(pageHeader('Firmware flasher', 'Flash over USB DFU. A connected board is rebooted into its bootloader automatically.'));
+    root.append(pageHeader('Firmware flasher', 'Flash the Foxeer H743 over USB DFU. A connected board is rebooted into its bootloader automatically.'));
     if (!usb) root.append(notice('WebUSB is not available in this browser, so only the simulated flasher works here. Use Chrome or Edge on desktop to flash hardware.'));
 
     // ---- firmware source
@@ -31,7 +28,7 @@ export default {
     const releases = h('div', { class: 'small muted' }, 'Checking for published releases…');
     fetch('./firmware/releases.json').then((r) => r.json()).then((list) => {
       const mine = list.filter((r) => r.target === opts.target);
-      if (!mine.length) return fill(releases, 'No published releases for this board yet. Build the firmware and load the .hex below.');
+      if (!mine.length) return fill(releases, 'No published release yet. Build with `pio run` in firmware/ and load firmware.bin below, or run `npm run firmware:release`.');
       fill(releases, select({ value: '', options: [['', 'Choose a release…'], ...mine.map((r, i) => [i, `${r.version} · ${r.date}`])], onChange: async (i) => {
         if (i === '') return;
         const rel = mine[i];
@@ -71,7 +68,7 @@ export default {
       const lo = Math.min(...image.segments.map((s) => s.address));
       const hi = Math.max(...image.segments.map((s) => s.address + s.data.length));
       const t = BOARD_TARGETS[opts.target];
-      const flashSize = opts.target.includes('H7') ? 2 * 1024 * 1024 : 512 * 1024;
+      const flashSize = t.mcuFlashBytes;
       const tooBig = hi - 0x08000000 > flashSize;
       const outside = lo < 0x08000000;
       fill(fileInfo, 
@@ -88,7 +85,7 @@ export default {
 
     const source = panel('Firmware', {},
       h('div', { class: 'fields', style: { marginBottom: '14px' } },
-        field('Board', select({ value: opts.target, options: Object.entries(BOARD_TARGETS).map(([k, v]) => [k, `${v.label} · ${v.mcu}`]), onChange: (v) => { opts.target = v; renderInfo(); } })),
+        field('Board', h('span', `${BOARD_TARGETS[opts.target].label} · ${BOARD_TARGETS[opts.target].mcu}`)),
         field('Release', releases)),
       drop, fileInput, fileInfo);
 

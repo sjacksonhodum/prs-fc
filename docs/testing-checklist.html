@@ -122,7 +122,7 @@ const S = [
 ['Firmware contract self-test','<code>npm run conformance -- --sim --flight</code> (takes about 30 s).','<b>14 passed, 0 failed</b>, ending with a simulated mission at about 551 m apogee.'],
 ['Production build','<code>npm run build</code>.','"built in" with no errors; a <code>dist/</code> folder appears.']]},
 {id:'shell',t:'Shell and navigation',w:'sim',d:'The frame around every tab.',items:[
-['Connect to the simulator','Click Open simulator.','Header shows SIMULATOR, PRS-1, Foxeer F722 V4; status bar shows Packets about 25/s and Errors 0.'],
+['Connect to the simulator','Click Open simulator.','Header shows SIMULATOR, PRS-1, Foxeer H743; status bar shows Packets about 25/s and Errors 0.'],
 ['Sensor flags','Watch the dots in the header for 15 s.','GPS turns from amber to normal after about 9 s (fix). MAG stays hollow (not configured). VTX amber (pit mode). Hover any flag for its meaning.'],
 ['Sidebar groups','Look at the sidebar.','Fly, Flight logic, Radio & video, Hardware, Data & tools; 15 tabs. Merged tabs (Pre-flight, Link, Sensors, Ports & modules, Outputs, Blackbox) have sub-tabs and remember the last one.'],
 ['Light / dark','Click the sun / moon button in the header.','Whole app switches to light (or back); charts use the light palette; choice is remembered after reload.'],
@@ -257,19 +257,19 @@ const S = [
 {id:'tools',t:'Tools',w:'sim',d:'CLI and the firmware flasher.',items:[
 ['CLI','Type <code>status</code>, <code>diff</code>, <code>set flight.launchAccelG = 4</code>, <code>save</code>.','Text answers; the set value appears in Flight & recovery after save.'],
 ['CLI history','Up and Down arrows.','Previous commands recall.'],
-['Simulated flash with real firmware','Firmware flasher: drop <code>firmware/.pio/build/foxeer_f722/firmware.bin</code>, keep Simulated DFU device on, Flash.','Erasing, Writing, Verifying, Done; the log lists sectors and "Flashed … successfully".'],
+['Simulated flash with real firmware','Firmware flasher: drop <code>firmware/.pio/build/foxeer_h743/firmware.bin</code> (or pick the Release after <code>npm run firmware:release</code>), keep Simulated DFU device on, Flash.','Erasing, Writing, Verifying, Done; the log lists sectors and "Flashed … successfully".'],
 ['Bad image rejected','Drop a random non-firmware file renamed .hex.','A clear error, no flash.']]},
 {id:'build',t:'Firmware build',w:'hw',d:'On the Mac, no board needed.',items:[
-['Build F722','<code>cd firmware</code> then <code>~/.platformio/penv/bin/pio run -e foxeer_f722</code>.','SUCCESS, about 41 KB flash, 17 KB RAM, no warnings from PRS-FC code.'],
-['Build H743','<code>~/.platformio/penv/bin/pio run -e foxeer_h743</code>.','SUCCESS, about 51 KB flash.']]},
-{id:'dev',t:'Dev-board bench (WeAct H743)',w:'hw',d:'Optional, before the Foxeer code: the foxeer_h743 build runs on the WeAct Mini H743 you already have a project for. Do not flash the F722 build onto the Foxeer yet; its board file is not imported.',items:[
-['Flash','Hold BOOT, plug USB, flash <code>foxeer_h743/firmware.bin</code> with the Firmware flasher (Board already in DFU on, Simulated off).','Flash, verify, board restarts.'],
-['Serial monitor','<code>pio device monitor -b 115200</code>.','Opens without errors.'],
-['GPIO input and DEBUGLEDINPUT','Jumper pad M3 (PA0 on the H743 build) to 3.3 V and back to ground.','Serial prints "[osd 1,6] LED HIGH" / "LED LOW" on every change, instantly.'],
-['DVR line','The DVR is off by default: set <code>c.dvr.enabled = true;</code> in <code>src/config_defaults.cpp</code>, rebuild, flash. LED + 1 kΩ from 3.3 V to pad M4 (PA1); press <code>r</code> twice quickly in the monitor.','LED lights for 1.0 s per press (line pulled low); the second press waits until 1.2 s after the first.'],
-['NeoPixels','WS2812 on PA8 (LED pad) with 5 V and ground.','Four LEDs in the v1 status layout; LED 1 breathes red while recording (r).']]},
+['Build','<code>cd firmware</code> then <code>~/.platformio/penv/bin/pio run</code>.','SUCCESS, about 206 KB flash, 17 % RAM, no warnings.'],
+['Host tests','<code>make -C firmware/test/host</code> (Node 18+ on PATH).','"320 passed, 0 failed" for the flight core, then "11 checks passed" for the configurator bridge (msp_host).'],
+['Publish to the flasher','<code>cd web && npm run firmware:release</code>.','Firmware flasher › Release lists "PRS3 …".']]},
+{id:'dev',t:'First power-up on the Foxeer H743',w:'hw',d:'Flash the board and check the console before connecting the configurator. docs/SETUP.md has the wiring.',items:[
+['Flash','Hold BOOT, plug USB, Firmware flasher with Board already in DFU on (or <code>pio run -t upload</code>). Later flashes: the flasher reboots the board into DFU itself.','Flash, verify, board restarts; 1 chirp = sensors OK, 3 long = sensor fault.'],
+['Console','<code>pio device monitor</code>, type <code>status</code>.','IMU, BARO and LOG ok=1; state CALIB then PAD after about 2 s still and vertical.'],
+['Receiver UART','<code>pins</code>.','Both receiver pins report OK (AF7 on the selected UART).'],
+['Recording hook','<code>rec</code> twice.','"recording ON" then "recording OFF".']]},
 {id:'bench',t:'Bench with the real board',w:'hw',d:'When the Foxeer code is in (docs/TEST_PLAN.md, stages 1 to 5).',items:[
-['Conformance on hardware','<code>npm i -D serialport</code> then <code>npm run conformance -- --port /dev/tty.usbmodem*</code>.','14 / 14 (the mission check is simulator only).'],
+['Conformance on hardware','<code>npm i -D serialport</code> then <code>npm run conformance -- --port /dev/tty.usbmodem*</code>.','13 / 13 (the mission check is simulator only). CONFIG_SET passes as "read-only firmware: refused with a reason".'],
 ['Every tab against the board','Connect over USB and open each tab.','No errors; values move; flags reflect the real sensors.'],
 ['IMU orientation','Rotate the board by hand.','The 3D model follows; nose is +Z.'],
 ['Baro noise and response','Barometer tab, bay closed; lift 2 m.','Noise under 0.3 m RMS; altitude follows within 0.5 m.'],
@@ -284,7 +284,8 @@ const S = [
 ['ELRS sensors on the radio','EdgeTX Discover sensors.','Every value matches the Telemetry tab table.'],
 ['LoRa ground receiver','Flash <code>ground/</code> to the RP2040 + RFM95, match the radio settings, connect it in Links.','Packets arrive with RSSI and SNR; the receiver log shows "ready".'],
 ['LoRa uplink','Commands › Start recording with only the LoRa link.','The FC starts recording; the next packet shows REC.'],
-['ELRS telemetry mirror','EdgeTX USB serial set to Telemetry Mirror, connect in Links.','Altitude, GPS, battery and flight mode arrive from the radio.'],
+['ELRS radio bridge','Copy <code>radio/</code> to the TX16S SD card, SF1 = Lua Script rktlnk, USB-VCP = LUA, connect in Links › ELRS.','Altitude, speed, GPS, battery, LQ and events arrive; Commands says "Sending via ELRS (radio bridge)".'],
+['ELRS uplink','Commands › Ping, then Locator beeper on/off, with only the ELRS link.','Each entry turns to ACK within about 2 s; the beeper follows.'],
 ['Real video','Video receiver into a USB capture card, Video widget.','Live picture with overlay; recording works.'],
 ['LoRa range','Ground receiver on a hill or in a car.','Packets decode with CRC OK at twice the expected distance.']]},
 {id:'flt',t:'Field and flights',w:'hw',d:'Only after every bench test passes.',items:[

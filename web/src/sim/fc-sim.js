@@ -4,7 +4,7 @@
 import { FrameParser, encodeFrame, DIR_FROM_FC, DIR_ERROR, encodeJSON, decodeJSON, encodeText, decodeText } from '../shared/msp.js';
 import { CMD, PHASES, PHASE, FLAG, SENSOR, RAIL_STATES, API_VERSION, BOARD_TARGETS } from '../shared/constants.js';
 import { encodeTelemetry } from '../shared/telemetry.js';
-import { makeDefaults, CONFIG_SECTIONS, flatten, getPath, setPath } from '../shared/defaults.js';
+import { makeDefaults, mergeConfig, CONFIG_SECTIONS, flatten, getPath, setPath } from '../shared/defaults.js';
 import { logFieldsFor, encodeHeader, encodeSample, encodeEvent, encodePhase } from '../shared/logformat.js';
 import { tiltDeg } from '../shared/osd.js';
 import { qRotate } from '../shared/quat.js';
@@ -23,21 +23,6 @@ const gauss = () => {
   while (!v) v = Math.random();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
-
-export function mergeConfig(stored, target) {
-  const base = makeDefaults(stored?.board?.target || target);
-  if (!stored) return base;
-  const merge = (a, b) => {
-    if (Array.isArray(a) || Array.isArray(b)) return b !== undefined ? b : a;
-    if (a && typeof a === 'object' && b && typeof b === 'object') {
-      const out = { ...a };
-      for (const k of Object.keys(b)) out[k] = merge(a[k], b[k]);
-      return out;
-    }
-    return b !== undefined ? b : a;
-  };
-  return merge(base, stored);
-}
 
 export class FcSim {
   constructor({ send = () => {}, config = null, onPersist = () => {}, onReboot = () => {}, seedLogs = true, clock = () => Date.now() } = {}) {

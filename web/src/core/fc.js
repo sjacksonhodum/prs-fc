@@ -4,7 +4,11 @@ import { Emitter } from './emitter.js';
 import { FrameParser, encodeFrame, DIR_ERROR, encodeJSON, decodeJSON, encodeText, decodeText } from '../shared/msp.js';
 import { CMD } from '../shared/constants.js';
 import { decodeTelemetry } from '../shared/telemetry.js';
-import { getPath, setPath } from '../shared/defaults.js';
+import { getPath, setPath, mergeConfig } from '../shared/defaults.js';
+
+// The Foxeer H743 firmware reports only the settings it really has; every other
+// field comes from the configurator defaults for that board.
+const withDefaults = (remote) => mergeConfig(remote);
 
 const HISTORY = 6000;
 
@@ -34,6 +38,11 @@ export class FcClient extends Emitter {
     return this.transport?.kind === 'sim';
   }
 
+  // Firmware that keeps its settings in compiled-in config (Foxeer H743 build).
+  get readOnly() {
+    return this.info?.configWritable === false;
+  }
+
   async connect(transport) {
     this.transport = transport;
     this.parser = new FrameParser((f) => this.#onFrame(f));
@@ -47,7 +56,7 @@ export class FcClient extends Emitter {
       await transport.close();
       throw new Error('No response from flight controller. Is it running PRS-FC firmware?');
     }
-    this.config = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    this.config = withDefaults(await this.request(CMD.CONFIG_GET, encodeText(''), { json: true }));
     this.remote = structuredClone(this.config);
     this.dirty.clear();
     this.events = [];
@@ -202,6 +211,7 @@ export class FcClient extends Emitter {
   }
 
   async save() {
+    if (this.readOnly) throw new Error('This firmware\'s settings are compiled in: edit firmware/include/config.h and reflash');
     for (const section of [...this.dirty]) {
       await this.request(CMD.CONFIG_SET, encodeJSON({ section, data: this.config[section] }), { json: true });
       this.remote[section] = structuredClone(this.config[section]);
@@ -213,7 +223,7 @@ export class FcClient extends Emitter {
   }
 
   async reloadConfig() {
-    this.config = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    this.config = withDefaults(await this.request(CMD.CONFIG_GET, encodeText(''), { json: true }));
     this.remote = structuredClone(this.config);
     this.dirty.clear();
     this.emit('dirty', this.dirty);

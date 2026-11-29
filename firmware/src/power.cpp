@@ -1,0 +1,50 @@
+#include "power.h"
+#include "board.h"
+#include "config.h"
+
+static uint32_t s_lastMs = 0;
+static uint32_t s_lowSinceMs = 0;
+static bool s_first = true;
+static uint32_t s_cellDetectMs = 0;
+
+namespace power {
+
+void begin() {
+    analogReadResolution(12);
+    s_lastMs = millis();
+    s_cellDetectMs = millis() + 1500;     // let the voltage settle
+}
+
+void poll(PowerState& p) {
+    uint32_t now = millis();
+    if (now - s_lastMs < 20) return;
+    float dt = (now - s_lastMs) * 0.001f;
+    s_lastMs = now;
+
+    float v = analogRead(VBAT_ADC_PIN) * (3.3f / 4095.0f) * VBAT_SCALE;
+    float iv = analogRead(CURR_ADC_PIN) * (3.3f / 4095.0f);
+    float i = (iv - CURRENT_OFFSET_V) * CURRENT_SCALE_A_PER_V;
+    if (i < 0) i = 0;
+    // On USB power only (no battery) the current sensor is unpowered and
+    // floats (read ~11 A on the bench) - ignore it.
+    if (v < 3.0f) i = 0;
+    if (s_first) { p.vbat = v; p.current = i; s_first = false; }
+    p.vbat += (v - p.vbat) * 0.1f;        // ~200 ms low-pass
+    p.current += (i - p.current) * 0.2f;
+    p.mah += p.current * dt * (1000.0f / 3600.0f);
+
+    if (p.cells == 0 && now > s_cellDetectMs) {
+        if (BATTERY_CELLS > 0) p.cells = BATTERY_CELLS;
+        else if (p.vbat > 2.5f) p.cells = (uint8_t)((p.vbat / 4.35f) + 0.999f);   // ceil
+    }
+    // Low battery: sustained 5 s below threshold (ignores sag spikes).
+    if (p.cells > 0 && p.vbat / p.cells < CELL_LOW_V) {
+        if (s_lowSinceMs == 0) s_lowSinceMs = now;
+        if (now - s_lowSinceMs > 5000) p.low = true;
+    } else {
+        s_lowSinceMs = 0;
+        if (p.cells > 0 && p.vbat / p.cells > CELL_LOW_V + 0.15f) p.low = false;
+    }
+}
+
+}  // namespace power

@@ -6,10 +6,8 @@ import { FcSim } from '../src/sim/fc-sim.js';
 import { PHASE } from '../src/shared/constants.js';
 
 test('default config has no setup errors', () => {
-  for (const target of ['FOXEER_F722_V4', 'FOXEER_H743_V1']) {
-    const errs = lintConfig(makeDefaults(target)).filter((i) => i.level === 'error');
-    assert.deepEqual(errs.map((e) => e.title), [], target);
-  }
+  const errs = lintConfig(makeDefaults('FOXEER_H743')).filter((i) => i.level === 'error');
+  assert.deepEqual(errs.map((e) => e.title), []);
 });
 
 test('lint catches pin conflicts, missing LoRa UART and offers a fix', () => {

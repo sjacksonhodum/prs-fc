@@ -1,0 +1,111 @@
+#include "logger.h"
+#include "config.h"
+#include "flashlog.h"
+#include "logrec.h"
+#include "state.h"
+#include "bytes.h"
+
+static constexpr uint32_t PRE_N = (LOG_PRETRIGGER_MS * LOG_RATE_FLIGHT_HZ) / 1000 + 1;
+static uint8_t s_pre[PRE_N][64];
+static uint32_t s_preHead = 0, s_preCount = 0;
+static uint8_t s_seq = 0;
+static uint32_t s_lastSampleMs = 0, s_lastSlowMs = 0;
+static bool s_highRate = false;
+
+static void buildSample(uint8_t* rec) {
+    const FlightComputer& fc = R.fc;
+    logrec::Sample s{};
+    s.t_ms = millis();
+    s.state = (uint8_t)fc.state();
+    s.flags = R.flags();
+    s.alt_cm = sat_i32(fc.altM() * 100);
+    s.vel_dms = sat_i16(fc.velMs() * 10);
+    s.pressure_pa = (uint32_t)fc.pressurePa();
+    s.baro_temp_cdeg = sat_i16(fc.baroTempC() * 100);
+    for (int i = 0; i < 3; i++) {
+        s.acc_mg[i] = sat_i16(fc.lastAcc[i] / 9.80665f * 1000);
+        s.gyro_ddps[i] = sat_i16(fc.lastGyro[i] * 572.958f);
+    }
+    for (int i = 0; i < 4; i++) s.quat[i] = sat_i16(fc.ahrs().q[i] * 10000);
+    s.lat_e7 = R.gps.latE7;
+    s.lon_e7 = R.gps.lonE7;
+    s.gps_alt_m = sat_i16(R.gps.altMslCm / 100.0f);
+    s.sats = R.gps.sats;
+    s.vbat_mv = sat_u16(R.power.vbat * 1000);
+    s.current_ca = sat_i16(R.power.current * 100);
+    s.tilt_cdeg = sat_u16(fc.tiltDeg() * 100);
+    s.fix_type = R.gps.fix ? R.gps.fixType : 0;
+    s.rssi_dbm = R.link.rssiDbm;
+    s.lq = R.link.lq;
+    logrec::encodeSample(s, s_seq++, rec);
+}
+
+namespace logger {
+
+void begin() { s_lastSampleMs = millis(); }
+
+bool active() { return flashlog::ok() && !flashlog::full() && !flashlog::erasing(); }
+
+void session(const char* note) {
+    logrec::Session s{};
+    s.t_ms = millis();
+    s.fw_version = logrec::FW_VERSION;
+    s.reset_reason = R.resetReason;
+    s.boot_count = R.bootCount;
+    s.imu_type = R.imuType;
+    s.baro_ok = R.baroOk;
+    s.ground_pa = (uint32_t)R.fc.groundPa();
+    s.record_index = flashlog::usedRecords();
+    strncpy(s.note, note, sizeof(s.note) - 1);
+    uint8_t rec[64];
+    logrec::encodeSession(s, s_seq++, rec);
+    flashlog::append(rec);
+    flashlog::flush();
+}
+
+void event(uint8_t code, uint8_t sev, int32_t value, const char* text) {
+    logrec::Event e{};
+    e.t_ms = millis();
+    e.code = code;
+    e.severity = sev;
+    e.state = (uint8_t)R.fc.state();
+    e.value = value;
+    strncpy(e.text, text, sizeof(e.text) - 1);
+    uint8_t rec[64];
+    logrec::encodeEvent(e, s_seq++, rec);
+    flashlog::append(rec);
+    flashlog::flush();
+}
+
+void poll() {
+    if (!active()) return;
+    uint32_t now = millis();
+    if (now - s_lastSampleMs < 1000 / LOG_RATE_FLIGHT_HZ) return;
+    s_lastSampleMs = now;
+
+    bool want = R.fc.inFlight() || R.forceLog;
+    uint8_t rec[64];
+    buildSample(rec);
+
+    if (want) {
+        if (!s_highRate) {
+            // Launch just happened: write the pre-trigger history first.
+            uint32_t start = (s_preHead + PRE_N - s_preCount) % PRE_N;
+            for (uint32_t i = 0; i < s_preCount; i++) flashlog::append(s_pre[(start + i) % PRE_N]);
+            s_preCount = 0;
+            s_highRate = true;
+        }
+        flashlog::append(rec);
+    } else {
+        if (s_highRate) { s_highRate = false; flashlog::flush(); }
+        memcpy(s_pre[s_preHead], rec, 64);
+        s_preHead = (s_preHead + 1) % PRE_N;
+        if (s_preCount < PRE_N) s_preCount++;
+        if (now - s_lastSlowMs >= 1000 / LOG_RATE_PAD_HZ) {
+            s_lastSlowMs = now;
+            flashlog::append(rec);
+        }
+    }
+}
+
+}  // namespace logger

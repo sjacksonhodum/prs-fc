@@ -1,0 +1,148 @@
+// Host harness for src/msp_host.cpp: the real MSP server compiled on the PC
+// against stubbed drivers. Sends a scripted set of configurator requests and
+// prints every reply as "<label> <hex>" for check_msp.mjs, which decodes them
+// with the web configurator's own parsers.
+#include <Arduino.h>
+#include "state.h"
+#include "system.h"
+#include "imu.h"
+#include "gps.h"
+#include "link.h"
+#include "flashlog.h"
+#include "logger.h"
+#include "logrec.h"
+#include "console.h"
+#include "io_core.h"
+#include "msp_host.h"
+
+FakeSerial Serial;
+Rocket R;
+static uint32_t s_now = 100000;
+uint32_t millis() { return s_now; }
+uint32_t micros() { return s_now * 1000; }
+
+// ---- driver stubs
+namespace imu { const char* typeName() { return "MPU6000"; } }
+namespace gps { const char* statusText() { return "UBX 115200"; } }
+namespace link {
+uint32_t rate() { return 140; }
+uint32_t goodFrames() { return 1234; }
+}
+namespace flashlog {
+uint32_t usedRecords() { return 3; }
+uint32_t queued() { return 0; }
+uint32_t capacityRecords() { return 16u * 1024 * 1024 / 64; }
+bool full() { return false; }
+bool erasing() { return false; }
+bool readRecord(uint32_t i, uint8_t out[64]) {
+    if (i >= 3) return false;
+    logrec::Sample s{};
+    s.t_ms = 1000 + i * 10;
+    s.state = 2;
+    s.alt_cm = (int32_t)i * 100;
+    logrec::encodeSample(s, (uint8_t)i, out);
+    return true;
+}
+void waitIdle(uint32_t) {}
+}
+namespace logger { bool active() { return true; } }
+namespace sys {
+uint32_t uniqueId() { return 0x12345678; }
+const char* resetReasonName(uint8_t) { return "POWER_ON"; }
+void reboot() {}
+void rebootToDfu() {}
+}
+namespace console {
+void execLine(const char* line, Print& out) { out.printf("PRS-FC console got '%s'\r\n", line); }
+}
+namespace io {
+bool recording() { return false; }
+uint32_t recElapsedMs() { return 0; }
+uint8_t inputMask() { return 1; }
+uint8_t outputMask() { return 0; }
+uint8_t dvrBits() { return 0; }
+uint32_t inputEdges(uint8_t id) { return id == 1 ? 4 : 0; }
+bool command(const char* cmd, const char*, bool& ok, char* msg, size_t cap) {
+    if (strcmp(cmd, "gpio")) return false;
+    ok = false;
+    snprintf(msg, cap, "Output 1 is not enabled");
+    return true;
+}
+}
+static int s_lastCmd = -1;
+bool runCommand(const proto::CommandMsg& c, const char*) { s_lastCmd = c.cmd; return c.cmd == proto::CMD_ARM; }
+
+// ---- request driver
+static uint8_t crc8(uint8_t crc, uint8_t b) {
+    crc ^= b;
+    for (int i = 0; i < 8; i++) crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0xD5) : (uint8_t)(crc << 1);
+    return crc;
+}
+
+static void send(const char* label, uint16_t cmd, const uint8_t* p, size_t n) {
+    uint8_t h[8] = {'$', 'X', '<', 0, (uint8_t)cmd, (uint8_t)(cmd >> 8), (uint8_t)n, (uint8_t)(n >> 8)};
+    uint8_t c = 0;
+    for (int i = 3; i < 8; i++) c = crc8(c, h[i]);
+    for (size_t i = 0; i < n; i++) c = crc8(c, p[i]);
+    Serial.out.clear();
+    for (uint8_t b : h) msphost::feed(b, true);
+    for (size_t i = 0; i < n; i++) msphost::feed(p[i], true);
+    msphost::feed(c, true);
+    printf("%s ", label);
+    for (unsigned char ch : Serial.out) printf("%02x", ch);
+    printf("\n");
+}
+static void sendText(const char* label, uint16_t cmd, const char* s) { send(label, cmd, (const uint8_t*)s, strlen(s)); }
+
+int main() {
+    // A board sitting on the pad with a GPS fix and a live ELRS link.
+    R.imuOk = R.baroOk = R.flashOk = true;
+    R.gps.present = R.gps.fix = true;
+    R.gps.fixType = 3;
+    R.gps.sats = 11;
+    R.gps.latE7 = 375551234;
+    R.gps.lonE7 = -1221234567;
+    R.padPosSet = true;
+    R.padLatE7 = R.gps.latE7;
+    R.padLonE7 = R.gps.lonE7;
+    R.power.vbat = 16.4f;
+    R.power.cells = 4;
+    R.link.lastFrameMs = s_now - 100;
+    R.link.lq = 100;
+    R.link.rssiDbm = -40;
+    R.loopAvgUs = 250;
+
+    sendText("info", 0x5001, "");
+    sendText("config", 0x5010, "");
+    sendText("config_receiver", 0x5010, "receiver");
+    sendText("telemetry", 0x5002, "");
+    sendText("status", 0x5005, "");
+    sendText("downlink", 0x5006, "");
+    sendText("loglist", 0x5030, "");
+    uint8_t rd[8] = {1, 0, 0, 0, 0, 0, 0, 1};   // id 1, offset 0, len 256
+    send("logread", 0x5031, rd, sizeof rd);
+    sendText("cmd_arm", 0x5020, "{\"cmd\":\"arm\"}");
+    printf("ran_cmd %d\n", s_lastCmd);
+    sendText("cmd_findme", 0x5020, "{\"cmd\":\"buzzer\",\"pattern\":\"beacon\"}");
+    printf("ran_cmd %d\n", s_lastCmd);
+    sendText("cmd_gpio", 0x5020, "{\"cmd\":\"gpio\",\"id\":1,\"state\":\"on\"}");
+    sendText("cmd_vtx", 0x5020, "{\"cmd\":\"vtx\",\"mode\":\"pit\"}");
+    sendText("config_set", 0x5011, "{\"section\":\"board\",\"data\":{}}");
+    sendText("cli", 0x5040, "version");
+    sendText("unknown", 0x5fff, "");
+    uint8_t hz[2] = {30, 0};
+    send("stream_set", 0x5003, hz, 2);
+    Serial.out.clear();
+    s_now += 40;
+    msphost::poll();
+    msphost::pushEvent(proto::EV_APOGEE, proto::SEV_INFO, "APOGEE 512M \"quoted\"");
+    printf("stream ");
+    for (unsigned char ch : Serial.out) printf("%02x", ch);
+    printf("\n");
+    // A corrupted frame (bad CRC) gets no reply.
+    Serial.out.clear();
+    const uint8_t bad[] = {'$', 'X', '<', 0, 0x01, 0x50, 0, 0, 0x00};
+    for (uint8_t b : bad) msphost::feed(b, true);
+    printf("badcrc %zu\n", Serial.out.size());
+    return 0;
+}

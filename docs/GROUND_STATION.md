@@ -21,7 +21,7 @@ The Ground station tab is a widget grid fed by up to three links at once. It wor
 |---|---|---|---|---|
 | **USB** | Cable to the FC | Everything: full telemetry, events, attitude | All commands, including arming | Bench, pad |
 | **LoRa** | Ground receiver (`ground/`, or your projectrocketship-2 station) | The LoRa packet: phase, flags, altitude, speed, max, GPS, battery, rails, pyro, time | Limited commands (below) | Kilometres |
-| **ELRS** | Your radio, Telemetry Mirror on USB | CRSF sensors: altitude, vario, GPS, battery, flight mode | Your sticks and switches (switch programs) | ELRS range |
+| **ELRS** | Your radio on USB: the `radio/` bridge script (two-way) or Telemetry Mirror | Foxeer firmware: fast + status frames (altitude, speed, IMU, attitude, GPS, battery, link, maxima) and event text. Standard CRSF sensors too | Bridge: ping, locator beeper, zero altitude, logging on/off (ACKed). Sticks and switches | ELRS range |
 
 **Which value is shown.** Each value remembers which link it came from and how old it is ("LoRa · 1.2 s ago"). When two links carry the same value, the better one wins (USB, then LoRa, then ELRS) as long as it's fresh. A lower link takes over after 1.5 s of silence. Stale values turn grey.
 
@@ -37,7 +37,7 @@ These can be sent from the **Commands** widget:
 - ping
 
 **Safety:**
-- **Arming:** only over USB, never over a radio.
+- **Arming:** only over USB from the web UI, never over a radio. (The Foxeer firmware also accepts arm over ELRS from `firmware/tools/ground/`; it has no pyro.)
 - **Pyro:** no command can fire a pyro channel. The packet format has no such command, and the FC decoder (`firmware/src/radio/lora_cmd.cpp`) rejects anything outside the list.
 - **Command key:** a per-craft byte (Link › Telemetry › LoRa) so another rocket on the same frequency ignores you. It isn't security.
 - **Duplicates:** repeated packets with the same sequence number are ignored.
@@ -52,11 +52,14 @@ Packet format: `'K' seq cmd arg key crc8`, defined in `web/src/shared/lora.js`.
 2. Match the radio settings to Link › Telemetry › LoRa.
 3. In the Links widget, LoRa receiver › Connect, then pick the board's data port.
 
-**ELRS telemetry mirror (EdgeTX)**
-1. On the radio, set the USB serial (VCP) mode to **Telemetry Mirror** (System › Hardware). Menu names vary by EdgeTX version.
-2. Plug the radio into the laptop and choose **USB Serial (VCP)** when it asks.
-3. In the Links widget, ELRS › Connect.
-4. Check that **Link › Telemetry** on the FC sends the frames you want.
+**ELRS through the radio (EdgeTX)**
+1. Recommended: install the bridge from `radio/` (see `radio/README.md`): Special Function **Lua Script › rktlnk**, **USB-VCP = LUA**. It carries everything the Foxeer firmware sends, and commands back up.
+   Receive-only alternative: USB-VCP = **Telemetry Mirror** (standard CRSF sensors only, no commands).
+2. ExpressLRS **Telem Ratio 1:2**, or the link carries only about 20 B/s.
+3. Plug the radio into the laptop and choose **USB Serial (VCP)** when it asks.
+4. In the Links widget, ELRS › Connect.
+
+When ELRS is the only uplink, the Commands widget sends over it and greys out commands the firmware doesn't have over the radio. Each entry turns to **ACK** (or shows the refusal reason) when the rocket's event comes back, usually within 2 s. The bridge drops exact repeats and sends at most 5 commands per second.
 
 **Simulator.** Every link has a Simulate button. It reads the bytes the simulated FC actually transmitted, so ranges, rates and stale values behave like the real thing.
 

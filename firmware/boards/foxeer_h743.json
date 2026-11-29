@@ -1,0 +1,41 @@
+{
+  "build": {
+    "core": "stm32",
+    "cpu": "cortex-m7",
+    "extra_flags": "-DSTM32H7 -DSTM32H7xx -DSTM32H743xx",
+    "f_cpu": "480000000L",
+    "framework_extra_flags": {
+      "arduino": "-DARDUINO_GENERIC_H743VITX"
+    },
+    "mcu": "stm32h743vit6",
+    "product_line": "STM32H743xx",
+    "variant": "STM32H7xx/H742V(G-I)(H-T)_H743V(G-I)(H-T)_H750VBT_H753VI(H-T)",
+    "arduino": {
+      "variant_h": "variant_generic.h"
+    }
+  },
+  "debug": {
+    "jlink_device": "STM32H743VI",
+    "openocd_target": "stm32h7x",
+    "svd_path": "STM32H743.svd"
+  },
+  "frameworks": [
+    "arduino",
+    "stm32cube"
+  ],
+  "name": "Foxeer H743 (generic STM32H743VI, HSI clock)",
+  "upload": {
+    "maximum_ram_size": 524288,
+    "maximum_size": 2097152,
+    "protocol": "dfu",
+    "protocols": [
+      "dfu",
+      "stlink",
+      "jlink",
+      "cmsis-dap"
+    ],
+    "offset_address": "0x08000000"
+  },
+  "url": "https://www.foxeer.com",
+  "vendor": "Foxeer"
+}

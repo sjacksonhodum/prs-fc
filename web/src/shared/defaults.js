@@ -1,4 +1,4 @@
-import { BOARD_TARGETS } from './constants.js';
+import { BOARD_TARGETS, DEFAULT_TARGET, boardTarget } from './constants.js';
 import { OSD_SYSTEMS, applyPreset, osdElements, OSD_SAMPLE } from './osd.js';
 
 export const CONFIG_SECTIONS = [
@@ -7,7 +7,7 @@ export const CONFIG_SECTIONS = [
 ];
 
 function uartsFor(target) {
-  const t = BOARD_TARGETS[target];
+  const t = BOARD_TARGETS[boardTarget(target)];
   return t.uarts.map((id) => {
     const fn = t.uartDefaults?.[id] ?? (id === 1 ? 'msp' : 'none');
     const baud = { serialrx: 420000, gps: 115200, vtx_smartaudio: 4800, vtx_tramp: 9600, mavlink: 57600 }[fn] ?? 115200;
@@ -15,13 +15,41 @@ function uartsFor(target) {
   });
 }
 
-export function makeDefaults(target = 'FOXEER_F722_V4') {
+// A partial or older config laid over the board defaults. Objects merge;
+// arrays and values from `stored` win. Used for the simulator's saved config
+// and for the subset of settings the Foxeer firmware reports over MSP.
+export function mergeConfig(stored, target) {
+  if (stored?.board?.target && !(stored.board.target in BOARD_TARGETS)) {
+    // Saved for a board that is no longer supported: keep the settings but take
+    // the board and UART layout from the Foxeer H743 defaults.
+    const { board, ports, ...rest } = stored;
+    stored = rest;
+  }
+  const base = makeDefaults(stored?.board?.target || target);
+  if (!stored) return base;
+  const merge = (a, b) => {
+    if (Array.isArray(a) || Array.isArray(b)) return b !== undefined ? b : a;
+    if (a && typeof a === 'object' && b && typeof b === 'object') {
+      const out = { ...a };
+      for (const k of Object.keys(b)) out[k] = merge(a[k], b[k]);
+      return out;
+    }
+    return b !== undefined ? b : a;
+  };
+  return merge(base, stored);
+}
+
+export function makeDefaults(target = DEFAULT_TARGET) {
+  target = boardTarget(target);
   const t = BOARD_TARGETS[target];
+  // Foxeer H743 pad budget: M1 servo 1, M2 beacon rail, M3 input 1, M4 DVR
+  // trigger, M5-M8 the camera / VTX / GPS rails. Servo 2 starts disabled.
+  const pad = (i) => t.motorPads[i]?.[1] || '';
   const rails = [
-    { id: 1, enabled: true, name: 'Camera', short: 'CAM', pin: t.pins[0] || 'PC8', mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'off', idleDuty: 0, standbyPin: '', nominalA: 0.45, idleA: 0, idleOnSystemIdle: true },
-    { id: 2, enabled: true, name: 'Video TX', short: 'VTX', pin: t.pins[1] || 'PC9', mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'off', idleDuty: 0, standbyPin: '', nominalA: 0.65, idleA: 0, idleOnSystemIdle: true },
-    { id: 3, enabled: true, name: 'GPS', short: 'GPS', pin: t.pins[2] || 'PB10', mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'standby', idleDuty: 0, standbyPin: t.pins[3] || 'PB11', nominalA: 0.05, idleA: 0.01, idleOnSystemIdle: false },
-    { id: 4, enabled: true, name: 'LoRa beacon', short: 'BCN', pin: t.pins[4] || 'PA15', mode: 'pwm', activeHigh: true, boot: 'off', idleMode: 'pwm', idleDuty: 15, standbyPin: '', nominalA: 0.12, idleA: 0.02, idleOnSystemIdle: false },
+    { id: 1, enabled: true, name: 'Camera', short: 'CAM', pin: t.pins[0] || pad(4), mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'off', idleDuty: 0, standbyPin: '', nominalA: 0.45, idleA: 0, idleOnSystemIdle: true },
+    { id: 2, enabled: true, name: 'Video TX', short: 'VTX', pin: t.pins[1] || pad(5), mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'off', idleDuty: 0, standbyPin: '', nominalA: 0.65, idleA: 0, idleOnSystemIdle: true },
+    { id: 3, enabled: true, name: 'GPS', short: 'GPS', pin: t.pins[2] || pad(6), mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'standby', idleDuty: 0, standbyPin: t.pins[3] || pad(7), nominalA: 0.05, idleA: 0.01, idleOnSystemIdle: false },
+    { id: 4, enabled: true, name: 'LoRa beacon', short: 'BCN', pin: t.pins[4] || pad(1), mode: 'pwm', activeHigh: true, boot: 'off', idleMode: 'pwm', idleDuty: 15, standbyPin: '', nominalA: 0.12, idleA: 0.02, idleOnSystemIdle: false },
   ];
 
   const pyro = [
@@ -33,7 +61,7 @@ export function makeDefaults(target = 'FOXEER_F722_V4') {
 
   const osd = {
     enabled: true,
-    mode: 'analog',
+    mode: 'digital', // Foxeer firmware drives DJI / Walksnail / HDZero over MSP DisplayPort
     analogSystem: 'PAL',
     digitalSystem: 'dji',
     units: 'metric',
@@ -48,7 +76,7 @@ export function makeDefaults(target = 'FOXEER_F722_V4') {
     debugInput: { input: 1, label: 'LED', style: 'text' },
   };
   const els = osdElements(rails);
-  const ctx = { units: 'metric', name: 'PRS-1', rails, pyro, cells: 2 };
+  const ctx = { units: 'metric', name: 'PRS-1', rails, pyro, cells: 4 };
   osd.profiles = [['Pad', 'pad'], ['Flight', 'flight'], ['Recovery', 'recovery']].map(([name, preset]) => ({
     name,
     preset,
@@ -95,7 +123,7 @@ export function makeDefaults(target = 'FOXEER_F722_V4') {
     },
     recovery: { pyro, testFireAllowed: false, dryRun: false },
     power: {
-      cells: 2,
+      cells: 4, // Foxeer H743 is rated 4-8S
       chemistry: 'lipo',
       capacityMah: 1000,
       vbatScale: 110,
@@ -164,7 +192,7 @@ export function makeDefaults(target = 'FOXEER_F722_V4') {
       rateHz: 50,
       activeWhen: 'always',
       outputs: [1, 2, 3, 4].map((id) => ({
-        id, enabled: id <= 2, name: id === 1 ? 'Deploy latch' : `Servo ${id}`,
+        id, enabled: id === 1, name: id === 1 ? 'Deploy latch' : `Servo ${id}`,
         pin: (t.servoPins || [])[id - 1] || '',
         min: 1000, center: 1500, max: 2000, reverse: false,
         mode: id === 1 ? 'event' : 'rc',

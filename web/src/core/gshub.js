@@ -3,7 +3,9 @@
 //   usb   - the FC itself over USB (bench / pad), full telemetry
 //   lora  - LoRa ground receiver on its own USB serial port, long range,
 //           and the only radio uplink for commands
-//   elrs  - EdgeTX "Telemetry Mirror" over the radio's USB port (CRSF frames)
+//   elrs  - CRSF frames over the radio's USB port: EdgeTX "Telemetry Mirror",
+//           or the rktlnk.lua bridge (radio/), which also carries commands up
+//           to the Foxeer firmware
 //
 // Each field remembers when it last changed and which link it came from, so
 // widgets can show age and grey out stale values. Survives tab changes.
@@ -13,6 +15,7 @@ import { FLAG } from '../shared/constants.js';
 import { parseReceiverLine, loraToFields, crsfToFields, CrsfStream } from '../shared/groundlink.js';
 import { GS_COMMANDS, encodeCommand } from '../shared/lora.js';
 import { fromHex, toHex } from '../shared/crsf.js';
+import { buildCommandFrame, EVENT_CODES } from '../shared/prs3.js';
 
 const now = () => performance.now();
 
@@ -58,7 +61,7 @@ class SerialLines {
     this.onClose?.();
   }
   async write(s) {
-    await this.writer.write(new TextEncoder().encode(s));
+    await this.writer.write(typeof s === 'string' ? new TextEncoder().encode(s) : s);
   }
   async close() {
     this.closed = true;
@@ -151,7 +154,29 @@ class GroundHub extends Emitter {
 
   #fromCrsf(frame) {
     const f = crsfToFields(frame);
-    if (f) this.#ingest('elrs', f);
+    if (!f) return;
+    if (f.event) return this.#elrsEvent(f.event);
+    this.#ingest('elrs', f, f.rssi != null ? { rssi: f.rssi } : {});
+  }
+
+  // Event text from the Foxeer firmware over ELRS. Each is sent ~3 times for
+  // reliability, so repeats (same seq) are dropped. Command ACK / REFUSED
+  // events close out the matching entry in the command log.
+  #elrsEvent(e) {
+    const L = this.links.elrs;
+    if (L.lastEventSeq === e.seq && L.lastEventText === e.text) return;
+    L.lastEventSeq = e.seq;
+    L.lastEventText = e.text;
+    L.log.push(e.text);
+    if (L.log.length > 50) L.log.shift();
+    if (e.code === 12 || e.code === 13) {
+      const entry = this.cmdLog.find((c) => c.via === 'elrs' && c.elrsCmd === e.value && c.state === 'sent');
+      if (entry) {
+        entry.state = e.code === 12 ? 'ACK' : `refused: ${e.text.replace(/^CMD \d+ REFUSED: /, '')}`;
+        this.emit('command', entry);
+      }
+    }
+    this.emit('elrs-event', { ...e, name: EVENT_CODES[e.code] });
   }
 
   // ---- links ------------------------------------------------------------------
@@ -242,10 +267,11 @@ class GroundHub extends Emitter {
   }
 
   // ---- uplink --------------------------------------------------------------------
-  // USB wins when plugged in; otherwise LoRa. ELRS uplink is your sticks/switches.
+  // USB wins when plugged in; then LoRa; then ELRS through the radio bridge.
   uplink() {
     if (fc.connected && !fc.sim) return 'usb';
     if (this.links.lora.mode) return 'lora';
+    if (this.links.elrs.mode === 'serial') return 'elrs';
     if (fc.connected) return 'usb';
     return null;
   }
@@ -254,9 +280,17 @@ class GroundHub extends Emitter {
     const def = GS_COMMANDS.find((c) => c.key === key);
     if (!def) throw new Error('Unknown command');
     const via = this.uplink();
-    if (!via) throw new Error('No uplink: connect the FC over USB or a LoRa receiver');
+    if (!via) throw new Error('No uplink: connect the FC over USB, a LoRa receiver, or the radio (ELRS bridge)');
+    if (via === 'elrs' && !def.elrs) throw new Error(`${def.label} is not available over ELRS`);
+    if (via === 'lora' && def.lora === false) throw new Error(`${def.label} is not available over LoRa`);
     const entry = { at: Date.now(), label: def.label + (def.arg ? ` ${arg + 1}` : ''), via, seq: (this.cmdSeq = (this.cmdSeq + 1) & 0xff) };
-    if (via === 'lora' && this.links.lora.mode === 'serial') {
+    if (via === 'elrs') {
+      // CRSF MSP_WRITE frame; the radio bridge pushes it to the ELRS module and
+      // the firmware answers with a CMD ACK / REFUSED event on the downlink.
+      entry.elrsCmd = def.elrs.cmd;
+      await this.links.elrs.io.write(buildCommandFrame({ cmd: def.elrs.cmd, arg: def.elrs.arg, seq: entry.seq }));
+      entry.state = 'sent';
+    } else if (via === 'lora' && this.links.lora.mode === 'serial') {
       const pkt = encodeCommand(def.id, arg, entry.seq, fc.config?.telemetry?.lora?.key ?? 0);
       await this.links.lora.io.write(`TX:${toHex(pkt).replace(/ /g, '').toUpperCase()}\n`);
       entry.state = 'sent';

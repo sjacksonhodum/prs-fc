@@ -17,7 +17,10 @@ void prsDefaultIoConfig(IoConfig& c) {
   c.inputs[0].stretchMs = 40;
   // DVR trigger on M4, off by default.
   strncpy(c.dvr.pin, PRS_PADS[3].pin, sizeof(c.dvr.pin) - 1);
-  // NeoPixels: four status LEDs on the LED pad (v1 layout).
+  // NeoPixels: four status LEDs on the LED pad (v1 layout). Off by default on
+  // the Foxeer H743: the bit-banged NeoPixel driver masks interrupts while it
+  // shifts data out, and at 420 kbaud that drops bytes from the ELRS receiver.
+  c.leds.enabled = false;
   c.leds.pixels[0].role = LedRole::Gps;
   c.leds.pixels[1].role = LedRole::Logging;
   c.leds.pixels[2].role = LedRole::Pyro;
