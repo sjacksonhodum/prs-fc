@@ -6,7 +6,8 @@ A rocket flight computer built on a **Foxeer H743** FPV flight controller, with 
 firmware/   Foxeer H743 firmware (PlatformIO): ProjectRocketship-3 flight core (sensors, Kalman,
             ELRS/CRSF link, DJI OSD, 16 MB log) + I/O core + MSP bridge to the configurator
 radio/      EdgeTX scripts: TX16S <-> PC bridge for the ELRS link (two-way)
-ground/     LoRa ground receiver (CircuitPython, RP2040 + RFM95)
+lora/       LoRa radios: two Heltec V3 (rocket + ground), the main link. Flash from the web flasher
+ground/     older LoRa ground receiver (CircuitPython, RP2040 + RFM95), 'P'/'K' packet format
 web/        Browser configurator (Vite, vanilla JS, three.js, Leaflet)
   src/shared/   Protocol, telemetry layout, config defaults, OSD, log format (shared by UI + sim)
   src/sim/      Simulated flight computer + rocket physics (runs in a Web Worker)
@@ -93,5 +94,6 @@ Toasts only confirm what you just did. The full history lives under the bell's A
   - read-only: settings are compiled in (`firmware/include/config.h`), and the UI says so
   - not implemented in the firmware: pyro, power rails, servos and VTX control
   - not yet tested on the board: the bridge itself. It passes the PC harness (`make -C firmware/test/host msp`). Run `npm run conformance -- --port …` once the board is plugged in.
-- **ELRS:** the Ground station reads the firmware's custom CRSF frames through the EdgeTX bridge in `radio/` and sends ping, beeper, zero-altitude and logging commands back up.
+- **LoRa (main link):** two Heltec V3 radios (`lora/`) carry the firmware's full telemetry frames down (~0.8 kB/s by default) and every radio command up, each one ACKed. The web flasher flashes and configures both.
+- **ELRS (benched):** the same frames through the EdgeTX bridge in `radio/` with `LINK_MODE_CRSF`.
 - Map tiles load from openstreetmap.org. Without internet access the map shows a grid and the track still draws.

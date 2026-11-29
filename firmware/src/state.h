@@ -43,6 +43,7 @@ struct LinkState {
     uint16_t rc[16] = {0};
     uint32_t lastRcMs = 0;
     uint32_t lastCmdMs = 0;
+    uint32_t lastRadioMs = 0;    // LoRa mode: last status report from the rocket Heltec
     uint32_t txBytes = 0, txFrames = 0;
     uint32_t crcErrors = 0;
 };

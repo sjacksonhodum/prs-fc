@@ -56,7 +56,12 @@ test('uplink command roundtrip; never arm or pyro', () => {
   assert.equal(d.key, 42);
   p[3] ^= 1;
   assert.equal(decodeCommand(p), null, 'tampered packet rejected');
-  for (const c of GS_COMMANDS) assert.ok(!/arm|pyro|fire/i.test(c.key) || c.key === 'ping', `${c.key} must not arm or fire`);
+  // The 'K' packet set (old ground receiver, sim) can never arm or fire. The
+  // Foxeer firmware's radio command set has Arm = "launch ready" (recording,
+  // no pyro); it is never in the K set and decodeCommand refuses it.
+  for (const c of GS_COMMANDS.filter((x) => x.lora !== false)) assert.ok(!/arm|pyro|fire/i.test(c.key) || c.key === 'ping', `${c.key} must not arm or fire`);
+  assert.equal(decodeCommand(encodeCommand(15, 1, 3, 42)), null, 'arm id is not a K command');
+  assert.ok(GS_COMMANDS.every((c) => !/pyro|fire/i.test(c.key)), 'no command fires pyro on any link');
 });
 
 test('grid: resolve never overlaps and compacts', () => {

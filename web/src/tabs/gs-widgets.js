@@ -155,7 +155,7 @@ export const WIDGETS = {
         const E = gs.links.elrs;
         fill(body,
           row('usb', 'USB', fc.connected ? `${fc.sim ? 'Simulator' : fc.transport?.label} · full telemetry` : 'Not connected', []),
-          row('lora', 'LoRa receiver', L.mode ? `${L.label} · ${gs.rate('lora').toFixed(1)} Hz · ${L.rssi != null ? `${L.rssi} dBm / ${L.snr} dB` : 'no RSSI'} · ${ageText(L.lastAt ? performance.now() - L.lastAt : Infinity)}${L.errors ? ` · ${L.errors} bad` : ''}` : 'Downlink + command uplink',
+          row('lora', 'LoRa radio', L.mode ? `${L.label} · ${gs.rate('lora').toFixed(1)} Hz · ${L.rssi != null ? `${L.rssi} dBm / ${L.snr} dB` : 'no RSSI'}${L.stat?.loss != null ? ` · ${L.stat.loss}% loss` : ''} · ${ageText(L.lastAt ? performance.now() - L.lastAt : Infinity)}${L.errors ? ` · ${L.errors} bad` : ''}` : 'PRS ground radio (Heltec V3): telemetry + commands',
             L.mode ? [button('Disconnect', { small: true, variant: 'ghost', onClick: () => gs.disconnect('lora') })]
               : [button('Connect', { small: true, onClick: () => gs.connectSerial('lora').catch((e) => e.name !== 'NotFoundError' && toast(e.message, 'error')) }),
                 fc.sim && button('Simulate', { small: true, variant: 'ghost', onClick: () => simLora(api) })]),
@@ -182,28 +182,36 @@ export const WIDGETS = {
       };
       const profSel = select({ value: 2, options: (api.fc.config?.osd.profiles || [{ name: 'Pad' }, { name: 'Flight' }, { name: 'Recovery' }]).map((p, i) => [i, p.name]), onChange: () => {} });
       const armRow = h('div', { class: 'row', style: { gap: '4px' } });
-      const cmdBtns = GS_COMMANDS.filter((c) => !c.arg).map((c) => ({ c, b: button(c.label, { small: true, onClick: () => send(c.key) }) }));
+      const cmdBtns = GS_COMMANDS.filter((c) => !c.arg && !c.hidden).map((c) => ({ c, b: button(c.label, { small: true, onClick: () => send(c.key) }) }));
       const osdBtn = button('Set OSD', { small: true, onClick: () => send('osd', Number(profSel.value)) });
       fill(grid, cmdBtns.map((x) => x.b), h('span', { class: 'row', style: { gap: '4px' } }, profSel, osdBtn));
       el.append(h('div', { class: 'row-between', style: { marginBottom: '8px' } }, via, armRow), grid, logEl);
       const paint = () => {
         const u = api.gs.uplink();
         const name = { usb: 'USB', elrs: 'ELRS (radio bridge)', lora: api.gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa' }[u];
-        text(via, u ? `Sending via ${name}` : 'No uplink. Connect USB, a LoRa receiver, or the radio (ELRS bridge).');
+        text(via, u ? `Sending via ${name}` : 'No uplink. Connect USB or the LoRa ground radio.');
         grid.classList.toggle('disabled', !u);
         // Not every command exists on every link (ELRS carries the Foxeer firmware's set).
-        for (const { c, b } of cmdBtns) b.disabled = (u === 'elrs' && !c.elrs) || (u === 'lora' && c.lora === false);
-        osdBtn.disabled = u === 'elrs';
-        fill(armRow, api.fc.connected && [
+        const loraSerial = u === 'lora' && api.gs.links.lora.mode === 'serial';
+        for (const { c, b } of cmdBtns) b.disabled = ((u === 'elrs' || loraSerial) && !c.elrs) || (u === 'lora' && !loraSerial && c.lora === false);
+        osdBtn.disabled = u === 'elrs' || loraSerial;
+        // Over USB the FC answers directly. Over the radio (Foxeer firmware:
+        // arming = launch ready, no pyro) the ACK arrives in the command log.
+        const radio = (u === 'lora' || u === 'elrs') && api.gs.links[u].mode === 'serial';
+        const armCmd = async (key) => {
+          if (radio) return send(key);
+          const r = await api.fc.command(key);
+          toast(r.msg, r.ok ? (key === 'arm' ? 'warn' : 'ok') : 'error');
+        };
+        fill(armRow, (api.fc.connected || radio) && [
           button('Arm', { small: true, variant: 'danger', onClick: async () => {
-            const body = api.fc.readOnly
-              ? 'Launch ready: recording starts, and a DJI air unit with auto-record starts recording. Disarm stops it.'
+            const body = api.fc.readOnly || radio
+              ? `Launch ready: recording starts, and a DJI air unit with auto-record starts recording. Disarm stops it.${radio ? ' Sent over the radio; the FC only accepts it on the pad.' : ''}`
               : 'Pyro channels become live. Arming works over USB only, never over the radio.';
             if (!(await confirmDialog({ title: 'Arm flight computer?', body, confirm: 'Arm', danger: true, hold: 900 }))) return;
-            const r = await api.fc.command('arm');
-            toast(r.msg, r.ok ? 'warn' : 'error');
+            await armCmd('arm');
           } }),
-          button('Disarm', { small: true, onClick: async () => { const r = await api.fc.command('disarm'); toast(r.msg, r.ok ? 'ok' : 'error'); } })]);
+          button('Disarm', { small: true, onClick: () => armCmd('disarm') })]);
         fill(logEl, api.gs.cmdLog.slice(0, 4).map((c) => h('div', { class: 'gs-cmd' }, h('span', { class: 'mono muted' }, new Date(c.at).toLocaleTimeString([], { hourCycle: 'h23' })), h('span', c.label), h('span', { class: 'muted' }, `${c.via} · ${c.state}`))));
       };
       paint();

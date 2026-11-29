@@ -103,6 +103,13 @@ static void testProto() {
     proto::EventMsg e2{};
     CHECK(proto::decodeEvent(buf, n, e2) && !strcmp(e2.text, e.text) && e2.value == 123400, "event roundtrip");
 
+    proto::RadioStatus rs{820, -87, -3, 90, 1};
+    n = proto::encodeRadio(rs, buf, sizeof buf);
+    proto::RadioStatus rs2{};
+    CHECK(n == proto::RADIO_SIZE && proto::decodeRadio(buf, n, rs2) && rs2.budget_bps == 820 && rs2.gnd_rssi_dbm == -87 &&
+          rs2.gnd_snr_db == -3 && rs2.up_lq == 90 && rs2.flags == 1, "LoRa radio status roundtrip");
+    CHECK(!proto::decodeRadio(buf, n - 1, rs2), "short radio status rejected");
+
     proto::CommandMsg cm{proto::CMD_ERASE_LOG, proto::DANGER_KEY, -5, 3};
     uint8_t fr[64];
     n = proto::buildCommandFrame(cm, fr, sizeof fr);

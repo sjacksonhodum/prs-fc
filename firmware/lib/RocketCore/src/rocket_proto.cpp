@@ -135,6 +135,28 @@ bool decodeEvent(const uint8_t* p, size_t n, EventMsg& e) {
     return !r.underflow();
 }
 
+size_t encodeRadio(const RadioStatus& t, uint8_t* out, size_t cap) {
+    ByteWriter w(out, cap);
+    w.u8(SUB_RADIO);
+    w.u16(t.budget_bps);
+    w.i8(t.gnd_rssi_dbm);
+    w.i8(t.gnd_snr_db);
+    w.u8(t.up_lq);
+    w.u8(t.flags);
+    return w.overflow() ? 0 : w.size();
+}
+
+bool decodeRadio(const uint8_t* p, size_t n, RadioStatus& t) {
+    if (n < RADIO_SIZE || p[0] != SUB_RADIO) return false;
+    ByteReader r(p + 1, n - 1);
+    t.budget_bps = r.u16();
+    t.gnd_rssi_dbm = r.i8();
+    t.gnd_snr_db = r.i8();
+    t.up_lq = r.u8();
+    t.flags = r.u8();
+    return !r.underflow();
+}
+
 // CRSF MSP_WRITE frame layout:
 //   [0xC8][len][0x7C][dest=0xC8][orig=0xEA][status][size][cmd][data...][xor]
 // status = 0x30 | (seq & 0x0F): MSP v1, start-of-message, single chunk.

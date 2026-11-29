@@ -1,13 +1,27 @@
 import { h, text, fmt, fill } from '../ui/dom.js';
-import { panel, field, select, toggle, button } from '../ui/components.js';
+import { panel, field, select, toggle, button, number, segmented, metric } from '../ui/components.js';
 import { pageHeader, notice } from '../ui/page.js';
 import { toast, confirmDialog } from '../ui/toast.js';
 import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
+import { flashEsp, espImageLayout, RadioConsole, radioEstimate, RADIO_PRESETS } from '../flasher/esp.js';
 
-const opts = { target: DEFAULT_TARGET, fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator) };
-let image = null;
+// What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
+// LoRa radios (Heltec V3, ESP32-S3 over Web Serial). `target` matches
+// releases.json (web/scripts/firmware-release.mjs).
+const DEVICES = {
+  fc: { label: 'Flight computer', sub: 'Foxeer H743', target: DEFAULT_TARGET },
+  heltec_rocket: { label: 'Rocket radio', sub: 'Heltec V3 · LoRa · in the rocket, wired to the FC', target: 'HELTEC_ROCKET' },
+  heltec_ground: { label: 'Ground radio', sub: 'Heltec V3 · LoRa · plugged into this PC', target: 'HELTEC_GROUND' },
+};
+
+const opts = { device: 'fc', target: DEFAULT_TARGET, fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator), espErase: false };
+const images = {};          // per device: { segments | data, name, hash, size }
+let espPort = null;         // the last Heltec port, reused by the settings panel
+
+const RADIO_KEY = 'prs.loraRadio';
+const radioForm = { freqMHz: 915, sf: 8, bwKHz: 500, cr: 5, powerDbm: 22, net: 1, ...JSON.parse(localStorage.getItem(RADIO_KEY) || '{}') };
 
 export default {
   id: 'flasher',
@@ -18,182 +32,418 @@ export default {
   mount(root, ctx) {
     const { fc } = ctx;
     if (fc.connected && fc.sim) opts.simulated = true;
-    const usb = DfuDevice.supported();
 
-    root.append(pageHeader('Firmware flasher', 'Flash the Foxeer H743 over USB DFU. A connected board is rebooted into its bootloader automatically.'));
-    if (!usb) root.append(notice('WebUSB is not available in this browser, so only the simulated flasher works here. Use Chrome or Edge on desktop to flash hardware.'));
+    root.append(pageHeader('Firmware flasher', 'Flash the flight computer and the two LoRa radios. Pick a device first.'));
+    const chooser = h('div', { class: 'device-pick' });
+    const body = h('div');
+    const paintChooser = () => fill(chooser, Object.entries(DEVICES).map(([id, d]) => {
+      const b = h('button', { type: 'button', class: ['device-card', opts.device === id && 'active'] }, h('b', d.label), h('span', { class: 'tiny muted' }, d.sub));
+      b.onclick = () => {
+        opts.device = id;
+        paintChooser();
+        render();
+      };
+      return b;
+    }));
+    paintChooser();
+    root.append(chooser, body);
 
-    // ---- firmware source
-    const fileInfo = h('div');
-    const releases = h('div', { class: 'small muted' }, 'Checking for published releases…');
-    fetch('./firmware/releases.json').then((r) => r.json()).then((list) => {
-      const mine = list.filter((r) => r.target === opts.target);
-      if (!mine.length) return fill(releases, 'No published release yet. Build with `pio run` in firmware/ and load firmware.bin below, or run `npm run firmware:release`.');
-      fill(releases, select({ value: '', options: [['', 'Choose a release…'], ...mine.map((r, i) => [i, `${r.version} · ${r.date}`])], onChange: async (i) => {
-        if (i === '') return;
-        const rel = mine[i];
-        const res = await fetch(rel.url);
-        setImage(rel.url.endsWith('.bin') ? binToImage(await res.arrayBuffer()) : parseHex(await res.text()), `${rel.version}`);
-      } }));
-    }).catch(() => fill(releases, 'Release list unavailable. Load a local file.'));
-
-    const drop = h('div', { class: 'dropzone', tabindex: 0, role: 'button' },
-      h('div', h('b', 'Drop a .hex or .bin here'), ' or click to browse'),
-      h('div', { class: 'tiny', style: { marginTop: '4px' } }, '.bin files are written at 0x08000000'));
-    const fileInput = h('input', { type: 'file', accept: '.hex,.bin', hidden: true });
-    drop.onclick = () => fileInput.click();
-    drop.onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && fileInput.click();
-    drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-    drop.ondragleave = () => drop.classList.remove('over');
-    drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); loadFile(e.dataTransfer.files[0]); };
-    fileInput.onchange = () => loadFile(fileInput.files[0]);
-
-    async function loadFile(f) {
-      if (!f) return;
-      try {
-        const img = f.name.toLowerCase().endsWith('.bin') ? binToImage(await f.arrayBuffer()) : parseHex(await f.text());
-        setImage(img, f.name);
-      } catch (e) {
-        toast(`Could not read firmware: ${e.message}`, 'error');
-      }
+    function render() {
+      fill(body);
+      if (opts.device === 'fc') mountFc(body, fc);
+      else mountEsp(body, opts.device);
     }
-
-    async function setImage(img, name) {
-      image = { ...img, name, hash: await sha256(img.segments) };
-      renderInfo();
-    }
-
-    function renderInfo() {
-      if (!image) return fill(fileInfo);
-      const lo = Math.min(...image.segments.map((s) => s.address));
-      const hi = Math.max(...image.segments.map((s) => s.address + s.data.length));
-      const t = BOARD_TARGETS[opts.target];
-      const flashSize = t.mcuFlashBytes;
-      const tooBig = hi - 0x08000000 > flashSize;
-      const outside = lo < 0x08000000;
-      fill(fileInfo, 
-        h('dl', { class: 'kv', style: { marginTop: '14px' } },
-          h('dt', 'File'), h('dd', image.name),
-          h('dt', 'Size'), h('dd', fmt.bytes(image.size)),
-          h('dt', 'Address range'), h('dd', `0x${lo.toString(16)} – 0x${hi.toString(16)}`),
-          h('dt', 'Segments'), h('dd', image.segments.length),
-          h('dt', 'SHA-256'), h('dd', { title: image.hash }, `${image.hash.slice(0, 16)}…`)),
-        tooBig && notice(`Image is larger than the ${t.mcu} flash.`, 'err'),
-        outside && notice('Image starts below 0x08000000. It is not an STM32 application image.', 'err'));
-      flashBtn.disabled = tooBig || outside;
-    }
-
-    const source = panel('Firmware', {},
-      h('div', { class: 'fields', style: { marginBottom: '14px' } },
-        field('Board', h('span', `${BOARD_TARGETS[opts.target].label} · ${BOARD_TARGETS[opts.target].mcu}`)),
-        field('Release', releases)),
-      drop, fileInput, fileInfo);
-
-    const options = panel('Options', {},
-      h('div', { class: 'fields' },
-        field('Full chip erase', toggle({ value: opts.fullErase, onChange: (v) => (opts.fullErase = v) }), { help: 'Also erases settings. Leave off to erase only the sectors the image uses.' }),
-        field('Verify after writing', toggle({ value: opts.verify, onChange: (v) => (opts.verify = v) })),
-        field('Board already in DFU', toggle({ value: opts.manual, onChange: (v) => (opts.manual = v) }), { help: 'Hold BOOT while plugging in USB, then turn this on.' }),
-        field('Simulated DFU device', toggle({ value: opts.simulated, disabled: !usb, onChange: (v) => (opts.simulated = v) }), { help: 'Runs the whole flash sequence without hardware.' })));
-
-    // ---- progress
-    const stage = h('span', 'Idle');
-    const pct = h('span', { class: 'mono' }, '');
-    const barFill = h('div', { class: 'progress-fill' });
-    const log = h('div', { class: 'flash-log' }, 'Load a firmware file to begin.\n');
-    const L = (s) => {
-      log.textContent += `${s}\n`;
-      log.scrollTop = log.scrollHeight;
-    };
-    const setProgress = (name, f) => {
-      text(stage, name);
-      text(pct, f == null ? '' : `${Math.round(f * 100)}%`);
-      barFill.style.width = `${(f ?? 0) * 100}%`;
-    };
-
-    const flashBtn = button('Flash firmware', { variant: 'primary', icon: 'flasher', disabled: !image, onClick: () => flash() });
-    const progress = panel('Flash', { actions: flashBtn },
-      h('div', { class: 'progress-label' }, stage, pct),
-      h('div', { class: 'progress' }, barFill),
-      h('div', { style: { marginTop: '14px' } }, log));
-
-    const howto = panel('Recovering a board', {},
-      h('ol', { class: 'steps small' },
-        h('li', 'Unplug USB and any battery.'),
-        h('li', 'Hold the BOOT button and plug USB back in.'),
-        h('li', 'Turn on "Board already in DFU" and flash.'),
-        h('li', 'On Windows, if no device appears, install the WinUSB driver for "STM32 BOOTLOADER" with Zadig.')));
-
-    root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, source, options), h('div', { class: 'stack' }, progress, howto)));
-    renderInfo();
-
-    async function flash() {
-      if (!image) return;
-      if (!(await confirmDialog({ title: 'Flash firmware?', body: `Writes ${image.name} to a ${BOARD_TARGETS[opts.target].label}. Do not unplug the board until it finishes.`, confirm: 'Flash' }))) return;
-      flashBtn.disabled = true;
-      log.textContent = '';
-      let dev;
-      try {
-        if (opts.simulated) {
-          if (fc.connected && fc.sim && !opts.manual) {
-            L('Rebooting simulator into DFU…');
-            await fc.reboot(true);
-          }
-          dev = new SimDfuDevice(L);
-        } else {
-          if (fc.connected && !opts.manual) {
-            L('Rebooting flight controller into DFU bootloader…');
-            await fc.reboot(true);
-            await new Promise((r) => setTimeout(r, 1500));
-          }
-          setProgress('Waiting for DFU device', null);
-          let usbDev = await DfuDevice.find();
-          if (!usbDev) {
-            L('Select "STM32 BOOTLOADER" in the browser prompt.');
-            usbDev = await DfuDevice.request();
-          }
-          dev = new DfuDevice(usbDev, L);
-        }
-        await dev.open();
-        const lo = Math.min(...image.segments.map((s) => s.address));
-        const hi = Math.max(...image.segments.map((s) => s.address + s.data.length));
-        setProgress('Erasing', 0);
-        if (opts.fullErase) {
-          await dev.massErase();
-          setProgress('Erasing', 1);
-        } else await dev.eraseRange(lo, hi, (f) => setProgress('Erasing', f));
-        const total = image.size;
-        let done = 0;
-        for (const seg of image.segments) {
-          L(`Writing ${fmt.bytes(seg.data.length)} at 0x${seg.address.toString(16)}`);
-          await dev.write(seg.address, seg.data, (f) => setProgress('Writing', (done + f * seg.data.length) / total));
-          done += seg.data.length;
-        }
-        if (opts.verify) {
-          done = 0;
-          for (const seg of image.segments) {
-            await dev.verify(seg.address, seg.data, (f) => setProgress('Verifying', (done + f * seg.data.length) / total));
-            done += seg.data.length;
-          }
-          L('Verify OK');
-        }
-        await dev.leave(lo);
-        setProgress('Done', 1);
-        L(`Flashed ${image.name} successfully.`);
-        toast('Firmware flashed', 'ok');
-      } catch (e) {
-        if (e.name === 'NotFoundError') {
-          L('No device selected.');
-          setProgress('Cancelled', null);
-        } else {
-          L(`ERROR: ${e.message}`);
-          setProgress('Failed', null);
-          toast(`Flashing failed: ${e.message}`, 'error', 6000);
-        }
-      } finally {
-        await dev?.close();
-        flashBtn.disabled = !image;
-      }
-    }
+    render();
   },
 };
+
+// ---------------------------------------------------------------- shared bits
+function releasePicker(target, onPick) {
+  const el = h('div', { class: 'small muted' }, 'Checking for published releases…');
+  fetch('./firmware/releases.json').then((r) => r.json()).then((list) => {
+    const mine = list.filter((r) => r.target === target);
+    if (!mine.length) return fill(el, 'No published release yet. Build it (see the README) and load the .bin below, or run `npm run firmware:release`.');
+    fill(el, select({ value: '', options: [['', 'Choose a release…'], ...mine.map((r, i) => [i, `${r.version} · ${r.date}`])], onChange: async (i) => {
+      if (i === '') return;
+      const rel = mine[i];
+      const res = await fetch(rel.url);
+      onPick(rel, res);
+    } }));
+  }).catch(() => fill(el, 'Release list unavailable. Load a local file.'));
+  return el;
+}
+
+function dropzone(accept, hint, onFile) {
+  const drop = h('div', { class: 'dropzone', tabindex: 0, role: 'button' },
+    h('div', h('b', `Drop a ${accept.split(',').join(' or ')} here`), ' or click to browse'),
+    h('div', { class: 'tiny', style: { marginTop: '4px' } }, hint));
+  const input = h('input', { type: 'file', accept, hidden: true });
+  drop.onclick = () => input.click();
+  drop.onkeydown = (e) => (e.key === 'Enter' || e.key === ' ') && input.click();
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); };
+  input.onchange = () => input.files[0] && onFile(input.files[0]);
+  return [drop, input];
+}
+
+function progressPanel(title, flashBtn) {
+  const stage = h('span', 'Idle');
+  const pct = h('span', { class: 'mono' }, '');
+  const barFill = h('div', { class: 'progress-fill' });
+  const log = h('div', { class: 'flash-log' }, 'Load a firmware file to begin.\n');
+  const L = (s) => {
+    log.textContent += `${s}\n`;
+    log.scrollTop = log.scrollHeight;
+  };
+  const setProgress = (name, f) => {
+    text(stage, name);
+    text(pct, f == null ? '' : `${Math.round(f * 100)}%`);
+    barFill.style.width = `${(f ?? 0) * 100}%`;
+  };
+  const el = panel(title, { actions: flashBtn },
+    h('div', { class: 'progress-label' }, stage, pct),
+    h('div', { class: 'progress' }, barFill),
+    h('div', { style: { marginTop: '14px' } }, log));
+  return { el, L, setProgress, clear: () => (log.textContent = '') };
+}
+
+// ---------------------------------------------------------------- flight computer (DFU)
+function mountFc(root, fc) {
+  const usb = DfuDevice.supported();
+  if (!usb) root.append(notice('WebUSB is not available in this browser, so only the simulated flasher works here. Use Chrome or Edge on desktop to flash hardware.'));
+  const fileInfo = h('div');
+  const t = BOARD_TARGETS[opts.target];
+
+  const releases = releasePicker(opts.target, async (rel, res) => {
+    setImage(rel.url.endsWith('.bin') ? binToImage(await res.arrayBuffer()) : parseHex(await res.text()), `${rel.version}`);
+  });
+  const [drop, fileInput] = dropzone('.hex,.bin', '.bin files are written at 0x08000000', async (f) => {
+    try {
+      setImage(f.name.toLowerCase().endsWith('.bin') ? binToImage(await f.arrayBuffer()) : parseHex(await f.text()), f.name);
+    } catch (e) {
+      toast(`Could not read firmware: ${e.message}`, 'error');
+    }
+  });
+
+  async function setImage(img, name) {
+    images.fc = { ...img, name, hash: await sha256(img.segments) };
+    renderInfo();
+  }
+
+  function renderInfo() {
+    const image = images.fc;
+    if (!image) { flashBtn.disabled = true; return fill(fileInfo); }
+    const lo = Math.min(...image.segments.map((s) => s.address));
+    const hi = Math.max(...image.segments.map((s) => s.address + s.data.length));
+    const tooBig = hi - 0x08000000 > t.mcuFlashBytes;
+    const outside = lo < 0x08000000;
+    fill(fileInfo,
+      h('dl', { class: 'kv', style: { marginTop: '14px' } },
+        h('dt', 'File'), h('dd', image.name),
+        h('dt', 'Size'), h('dd', fmt.bytes(image.size)),
+        h('dt', 'Address range'), h('dd', `0x${lo.toString(16)} – 0x${hi.toString(16)}`),
+        h('dt', 'Segments'), h('dd', image.segments.length),
+        h('dt', 'SHA-256'), h('dd', { title: image.hash }, `${image.hash.slice(0, 16)}…`)),
+      tooBig && notice(`Image is larger than the ${t.mcu} flash.`, 'err'),
+      outside && notice('Image starts below 0x08000000. It is not an STM32 application image.', 'err'));
+    flashBtn.disabled = tooBig || outside;
+  }
+
+  const source = panel('Firmware', {},
+    h('div', { class: 'fields', style: { marginBottom: '14px' } },
+      field('Board', h('span', `${t.label} · ${t.mcu}`)),
+      field('Release', releases)),
+    drop, fileInput, fileInfo);
+
+  const options = panel('Options', {},
+    h('div', { class: 'fields' },
+      field('Full chip erase', toggle({ value: opts.fullErase, onChange: (v) => (opts.fullErase = v) }), { help: 'Also erases settings. Leave off to erase only the sectors the image uses.' }),
+      field('Verify after writing', toggle({ value: opts.verify, onChange: (v) => (opts.verify = v) })),
+      field('Board already in DFU', toggle({ value: opts.manual, onChange: (v) => (opts.manual = v) }), { help: 'Hold BOOT while plugging in USB, then turn this on.' }),
+      field('Simulated DFU device', toggle({ value: opts.simulated, disabled: !usb, onChange: (v) => (opts.simulated = v) }), { help: 'Runs the whole flash sequence without hardware.' })));
+
+  const flashBtn = button('Flash firmware', { variant: 'primary', icon: 'flasher', disabled: true, onClick: () => flash() });
+  const prog = progressPanel('Flash', flashBtn);
+  const { L, setProgress } = prog;
+
+  const howto = panel('Recovering a board', {},
+    h('ol', { class: 'steps small' },
+      h('li', 'Unplug USB and any battery.'),
+      h('li', 'Hold the BOOT button and plug USB back in.'),
+      h('li', 'Turn on "Board already in DFU" and flash.'),
+      h('li', 'On Windows, if no device appears, install the WinUSB driver for "STM32 BOOTLOADER" with Zadig.')));
+
+  root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, source, options), h('div', { class: 'stack' }, prog.el, howto)));
+  renderInfo();
+
+  async function flash() {
+    const image = images.fc;
+    if (!image) return;
+    if (!(await confirmDialog({ title: 'Flash firmware?', body: `Writes ${image.name} to a ${t.label}. Do not unplug the board until it finishes.`, confirm: 'Flash' }))) return;
+    flashBtn.disabled = true;
+    prog.clear();
+    let dev;
+    try {
+      if (opts.simulated) {
+        if (fc.connected && fc.sim && !opts.manual) {
+          L('Rebooting simulator into DFU…');
+          await fc.reboot(true);
+        }
+        dev = new SimDfuDevice(L);
+      } else {
+        if (fc.connected && !opts.manual) {
+          L('Rebooting flight controller into DFU bootloader…');
+          await fc.reboot(true);
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+        setProgress('Waiting for DFU device', null);
+        let usbDev = await DfuDevice.find();
+        if (!usbDev) {
+          L('Select "STM32 BOOTLOADER" in the browser prompt.');
+          usbDev = await DfuDevice.request();
+        }
+        dev = new DfuDevice(usbDev, L);
+      }
+      await dev.open();
+      const lo = Math.min(...image.segments.map((s) => s.address));
+      const hi = Math.max(...image.segments.map((s) => s.address + s.data.length));
+      setProgress('Erasing', 0);
+      if (opts.fullErase) {
+        await dev.massErase();
+        setProgress('Erasing', 1);
+      } else await dev.eraseRange(lo, hi, (f) => setProgress('Erasing', f));
+      const total = image.size;
+      let done = 0;
+      for (const seg of image.segments) {
+        L(`Writing ${fmt.bytes(seg.data.length)} at 0x${seg.address.toString(16)}`);
+        await dev.write(seg.address, seg.data, (f) => setProgress('Writing', (done + f * seg.data.length) / total));
+        done += seg.data.length;
+      }
+      if (opts.verify) {
+        done = 0;
+        for (const seg of image.segments) {
+          await dev.verify(seg.address, seg.data, (f) => setProgress('Verifying', (done + f * seg.data.length) / total));
+          done += seg.data.length;
+        }
+        L('Verify OK');
+      }
+      await dev.leave(lo);
+      setProgress('Done', 1);
+      L(`Flashed ${image.name} successfully.`);
+      toast('Firmware flashed', 'ok');
+    } catch (e) {
+      if (e.name === 'NotFoundError') {
+        L('No device selected.');
+        setProgress('Cancelled', null);
+      } else {
+        L(`ERROR: ${e.message}`);
+        setProgress('Failed', null);
+        toast(`Flashing failed: ${e.message}`, 'error', 6000);
+      }
+    } finally {
+      await dev?.close();
+      flashBtn.disabled = !images.fc;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- LoRa radios (ESP32-S3)
+function mountEsp(root, device) {
+  const d = DEVICES[device];
+  const serial = 'serial' in navigator;
+  if (!serial) root.append(notice('Web Serial is not available in this browser. Use Chrome or Edge on desktop to flash the radios.', 'err'));
+  const fileInfo = h('div');
+
+  const releases = releasePicker(d.target, async (rel, res) => setImage(new Uint8Array(await res.arrayBuffer()), rel.version));
+  const [drop, fileInput] = dropzone('.bin', 'firmware-merged.bin from lora/.pio/build/<env>/ (or a plain app .bin, written at 0x10000)', async (f) => setImage(new Uint8Array(await f.arrayBuffer()), f.name));
+
+  async function setImage(data, name) {
+    try {
+      const layout = espImageLayout(data);
+      const digest = await crypto.subtle.digest('SHA-256', data);
+      const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+      images[device] = { data, name, hash, layout };
+      renderInfo();
+    } catch (e) {
+      toast(`Could not use this file: ${e.message}`, 'error');
+    }
+  }
+
+  function renderInfo() {
+    const img = images[device];
+    flashBtn.disabled = !img || !serial;
+    if (!img) return fill(fileInfo);
+    const other = device === 'heltec_rocket' ? 'ground' : 'rocket';
+    const wrongRole = new RegExp(other, 'i').test(img.name);
+    fill(fileInfo,
+      h('dl', { class: 'kv', style: { marginTop: '14px' } },
+        h('dt', 'File'), h('dd', img.name),
+        h('dt', 'Size'), h('dd', fmt.bytes(img.data.length)),
+        h('dt', 'Written at'), h('dd', `0x${img.layout.address.toString(16)}${img.layout.merged ? ' (bootloader + partitions + app)' : ' (app only)'}`),
+        h('dt', 'SHA-256'), h('dd', { title: img.hash }, `${img.hash.slice(0, 16)}…`)),
+      wrongRole && notice(`The file name says "${other}". This page flashes the ${d.label.toLowerCase()}.`, 'warn'));
+  }
+
+  const source = panel('Firmware', {},
+    h('div', { class: 'fields', style: { marginBottom: '14px' } },
+      field('Device', h('span', `${d.label} · Heltec WiFi LoRa 32 V3 (ESP32-S3)`)),
+      field('Release', releases)),
+    drop, fileInput, fileInfo);
+
+  const options = panel('Options', {},
+    h('div', { class: 'fields' },
+      field('Erase all flash first', toggle({ value: opts.espErase, onChange: (v) => (opts.espErase = v) }), { help: 'Also clears the saved radio settings (they go back to the defaults).' })));
+
+  const flashBtn = button('Flash radio', { variant: 'primary', icon: 'flasher', disabled: true, onClick: () => flash() });
+  const prog = progressPanel('Flash', flashBtn);
+  const { L, setProgress } = prog;
+
+  const wiring = device === 'heltec_rocket'
+    ? panel('Wiring in the rocket', {},
+      h('ol', { class: 'steps small' },
+        h('li', 'Screw the antenna on before powering the board. Transmitting without one can damage the radio.'),
+        h('li', 'Heltec pin 7 (TX) → FC R7, Heltec pin 6 (RX) → FC T7 (the link UART, RX_UART in firmware/include/config.h).'),
+        h('li', 'Heltec 5V → FC 5V pad, GND → GND. Turn the OLED off with the PRG button if you like; it does not matter for the radio.'),
+        h('li', 'The OLED shows "FC OK" once frames arrive, and "GND -80dBm LQ100%" once the ground radio is heard.')))
+    : panel('Using the ground radio', {},
+      h('ol', { class: 'steps small' },
+        h('li', 'Screw the antenna on, then plug the board into this PC.'),
+        h('li', 'Ground station › Links › LoRa radio › Connect, and pick its port.'),
+        h('li', 'The PRG button cycles the OLED pages: flight, recovery (last GPS fix), link, events.'),
+        h('li', 'It needs no PC to work: after landing, the recovery page shows the last position.')));
+
+  const help = panel('If the board is not found', {},
+    h('ul', { class: 'small' },
+      h('li', 'Use a USB-C data cable (some are charge-only).'),
+      h('li', 'Hold PRG, tap RST, release PRG: the board waits in its bootloader. Then flash.'),
+      h('li', 'The USB chip is a CP2102 (Silicon Labs). macOS and Windows 11 include the driver; older Windows may need it from silabs.com.')));
+
+  root.append(
+    h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, source, options, wiring), h('div', { class: 'stack' }, prog.el, help)),
+    radioSettingsPanel(device));
+  renderInfo();
+
+  async function flash() {
+    const img = images[device];
+    if (!img) return;
+    if (!(await confirmDialog({ title: `Flash the ${d.label.toLowerCase()}?`, body: `Writes ${img.name} to a Heltec V3. Do not unplug it until it finishes.`, confirm: 'Flash' }))) return;
+    flashBtn.disabled = true;
+    prog.clear();
+    try {
+      L('Select the Heltec\'s port (CP2102 / "USB to UART") in the browser prompt.');
+      const port = await navigator.serial.requestPort();
+      espPort = port;
+      await flashEsp(port, img.data, { eraseAll: opts.espErase, log: L, progress: setProgress });
+      setProgress('Done', 1);
+      L(`Flashed ${img.name}. Set the radio settings below (both radios must match).`);
+      toast('Radio flashed', 'ok');
+    } catch (e) {
+      if (e.name === 'NotFoundError') {
+        L('No port selected.');
+        setProgress('Cancelled', null);
+      } else {
+        L(`ERROR: ${e.message}`);
+        setProgress('Failed', null);
+        toast(`Flashing failed: ${e.message}`, 'error', 6000);
+      }
+    } finally {
+      flashBtn.disabled = !images[device];
+    }
+  }
+}
+
+// ---------------------------------------------------------------- radio settings
+function radioSettingsPanel(device) {
+  let con = null;
+  const status = h('span', { class: 'panel-sub' }, 'Not connected');
+  const current = h('div', { class: 'small muted' }, 'Connect to read what the radio is set to.');
+  const est = { rate: metric('Data', { unit: 'B/s' }), fast: metric('Flight updates', { unit: 'Hz' }), air: metric('Packet', { unit: 'ms' }), range: metric('Range, rough', { unit: 'km' }) };
+  const estNote = h('div', { class: 'tiny muted', style: { marginTop: '6px' } });
+  const fields = h('div', { class: 'fields' });
+
+  const save = () => localStorage.setItem(RADIO_KEY, JSON.stringify(radioForm));
+  function renderEst() {
+    const e = radioEstimate(radioForm);
+    est.rate.set(Math.round(e.bytesPerSec));
+    est.fast.set(e.fastHz.toFixed(1));
+    est.air.set(e.packetMs.toFixed(0));
+    est.range.set(e.rangeKm >= 10 ? Math.round(e.rangeKm) : e.rangeKm.toFixed(1));
+    fill(estNote, `Sensitivity about ${e.sensDbm.toFixed(0)} dBm. Range is line of sight with the stock antennas and a 20 dB margin; on the ground after landing expect a small fraction of it.`);
+  }
+  function renderFields() {
+    const preset = RADIO_PRESETS.find((p) => p.sf === radioForm.sf && p.bwKHz === radioForm.bwKHz)?.id ?? '';
+    fill(fields,
+      field('Preset', segmented({ small: true, value: preset, options: RADIO_PRESETS.map((p) => [p.id, p.label]), onChange: (id) => {
+        const p = RADIO_PRESETS.find((x) => x.id === id);
+        radioForm.sf = p.sf;
+        radioForm.bwKHz = p.bwKHz;
+        save();
+        renderFields();
+      } }), { help: RADIO_PRESETS.map((p) => `${p.label}: SF${p.sf} / ${p.bwKHz} kHz, ${p.help.toLowerCase()}`).join('. ') + '.' }),
+      field('Frequency', number({ value: radioForm.freqMHz, min: 150, max: 960, step: 0.025, unit: 'MHz', onChange: (v) => { radioForm.freqMHz = v; save(); renderEst(); } }), { help: 'Use your board\'s band: 902–928 MHz (US, 915 default) or 863–870 MHz (EU, 868). Keep clear of any 900 MHz RC link.' }),
+      field('Spreading factor', segmented({ small: true, value: radioForm.sf, options: [7, 8, 9, 10, 11, 12].map((x) => [x, `SF${x}`]), onChange: (v) => { radioForm.sf = v; save(); renderFields(); } })),
+      field('Bandwidth', segmented({ small: true, value: radioForm.bwKHz, options: [[125, '125'], [250, '250'], [500, '500 kHz']], onChange: (v) => { radioForm.bwKHz = v; save(); renderFields(); } })),
+      field('Coding rate', segmented({ small: true, value: radioForm.cr, options: [[5, '4/5'], [6, '4/6'], [7, '4/7'], [8, '4/8']], onChange: (v) => { radioForm.cr = v; save(); renderEst(); } })),
+      field('TX power', number({ value: radioForm.powerDbm, min: -9, max: 22, unit: 'dBm', onChange: (v) => { radioForm.powerDbm = v; save(); renderEst(); } }), { help: '22 dBm is the SX1262 maximum.' }),
+      field('Network id', number({ value: radioForm.net, min: 0, max: 255, onChange: (v) => { radioForm.net = v; save(); } }), { help: 'Radios with a different id ignore each other, so two rockets can share a frequency. Not security.' }));
+    renderEst();
+  }
+  renderFields();
+
+  const connectBtn = button('Connect', { small: true, onClick: () => connect() });
+  const readBtn = button('Read', { small: true, variant: 'ghost', disabled: true, onClick: () => read() });
+  const applyBtn = button('Apply to radio', { small: true, variant: 'primary', disabled: true, onClick: () => apply() });
+  const discBtn = button('Disconnect', { small: true, variant: 'ghost', disabled: true, onClick: () => disconnect() });
+
+  async function connect() {
+    try {
+      const port = espPort && !espPort.readable ? espPort : await navigator.serial.requestPort();
+      espPort = port;
+      con = new RadioConsole(port);
+      await con.open();
+      text(status, 'Connected, asking the radio…');
+      await new Promise((r) => setTimeout(r, 300));
+      await read().catch(async () => {
+        // it may have just reset: give it a moment and ask again
+        await new Promise((r) => setTimeout(r, 1500));
+        await read();
+      });
+      [readBtn, applyBtn, discBtn].forEach((b) => (b.disabled = false));
+      connectBtn.disabled = true;
+    } catch (e) {
+      if (e.name !== 'NotFoundError') toast(e.message, 'error');
+      await disconnect();
+    }
+  }
+  async function read() {
+    const c = await con.readCfg();
+    const expected = device === 'heltec_rocket' ? 'rocket' : 'ground';
+    text(status, `${c.role} radio · fw ${c.fw}`);
+    fill(current,
+      `On the radio: ${c.freqMHz.toFixed(3)} MHz · SF${c.sf} · ${c.bwKHz} kHz · 4/${c.cr} · ${c.powerDbm} dBm · net ${c.net}`,
+      c.role !== expected && h('div', { style: { color: 'var(--warn)' } }, `This board runs the ${c.role} firmware. Pick "${c.role === 'rocket' ? 'Rocket' : 'Ground'} radio" above or flash it.`));
+    return c;
+  }
+  async function apply() {
+    try {
+      const c = await con.applyCfg(radioForm);
+      await read();
+      toast(`Saved on the ${c.role} radio. Set the other radio to the same values.`, 'ok', 5000);
+    } catch (e) {
+      toast(`Radio refused: ${e.message}`, 'error');
+    }
+  }
+  async function disconnect() {
+    await con?.close();
+    con = null;
+    text(status, 'Not connected');
+    [readBtn, applyBtn, discBtn].forEach((b) => (b.disabled = true));
+    connectBtn.disabled = false;
+  }
+
+  return panel('LoRa radio settings', { sub: status, actions: h('div', { class: 'row', style: { gap: '4px' } }, connectBtn, readBtn, applyBtn, discBtn) },
+    notice('Both radios must use the same frequency, spreading factor, bandwidth, coding rate and network id. Apply here, then connect the other radio and apply again (the form remembers the values).', 'info'),
+    h('div', { style: { margin: '10px 0' } }, current),
+    h('div', { class: 'cols-2' }, fields, h('div', h('div', { class: 'metrics' }, Object.values(est)), estNote)));
+}

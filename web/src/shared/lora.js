@@ -95,11 +95,13 @@ export function loraAirtimeMs({ sf, bwKHz, cr }, payloadBytes) {
 // Deliberately limited: nothing here can arm the FC or fire pyro. `key` is a
 // per-craft byte so a second rocket on the same frequency ignores you; it is
 // not security. The FC answers in its next telemetry packet (ack = seq).
-// `elrs`: the same command over the ELRS uplink to the Foxeer firmware
-// (web/src/shared/prs3.js COMMANDS). `lora: false`: ELRS / USB only.
+// `elrs`: the Foxeer firmware's radio command (proto::Command, sent as a CRSF
+// MSP_WRITE frame). The PRS LoRa radios (lora/) and the ELRS bridge both carry
+// it; the FC answers with a CMD ACK / REFUSED event. `lora: false`: not in the
+// old 'K' packet set. `hidden`: has its own button (Arm / Disarm).
 export const GS_COMMANDS = [
-  { id: 1, key: 'rec_start', label: 'Start recording', action: { cmd: 'record', state: 'start' } },
-  { id: 2, key: 'rec_stop', label: 'Stop recording', action: { cmd: 'record', state: 'stop' } },
+  { id: 1, key: 'rec_start', label: 'Start recording', action: { cmd: 'record', state: 'start' }, elrs: { cmd: 10, arg: 1 } },
+  { id: 2, key: 'rec_stop', label: 'Stop recording', action: { cmd: 'record', state: 'stop' }, elrs: { cmd: 10, arg: 0 } },
   { id: 3, key: 'beacon_on', label: 'Locator beeper on', action: { cmd: 'buzzer', pattern: 'beacon' }, elrs: { cmd: 5, arg: 1 } },
   { id: 4, key: 'beacon_off', label: 'Locator beeper off', action: { cmd: 'buzzer', pattern: 'off' }, elrs: { cmd: 5, arg: 0 } },
   { id: 5, key: 'vtx_pit', label: 'VTX pit mode', action: { cmd: 'vtx', mode: 'pit' } },
@@ -112,6 +114,8 @@ export const GS_COMMANDS = [
   { id: 12, key: 'zero_alt', label: 'Zero altitude', action: { cmd: 'zero_baro' }, elrs: { cmd: 2, arg: 0 }, lora: false },
   { id: 13, key: 'log_start', label: 'Force logging on', action: { cmd: 'log', state: 'start' }, elrs: { cmd: 3, arg: 0 }, lora: false },
   { id: 14, key: 'log_stop', label: 'Force logging off', action: { cmd: 'log', state: 'stop' }, elrs: { cmd: 4, arg: 0 }, lora: false },
+  { id: 15, key: 'arm', label: 'Arm (launch ready)', action: { cmd: 'arm' }, elrs: { cmd: 8, arg: 1 }, lora: false, hidden: true },
+  { id: 16, key: 'disarm', label: 'Disarm', action: { cmd: 'disarm' }, elrs: { cmd: 8, arg: 0 }, lora: false, hidden: true },
 ];
 
 export function encodeCommand(cmdId, arg = 0, seq = 0, key = 0) {
@@ -126,6 +130,7 @@ export function decodeCommand(b) {
   let crc = 0;
   for (let i = 0; i < 5; i++) crc = crc8(crc, b[i]);
   if (crc !== b[5]) return null;
-  const def = GS_COMMANDS.find((c) => c.id === b[2]);
+  // Only the 'K' packet set: never arm (ids 15/16 exist for the Foxeer radio path only)
+  const def = GS_COMMANDS.find((c) => c.id === b[2] && c.lora !== false);
   return def ? { seq: b[1], cmd: def, arg: b[3], key: b[4] } : null;
 }
