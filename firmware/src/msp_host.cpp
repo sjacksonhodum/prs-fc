@@ -342,6 +342,7 @@ void config(JsonOut& j, const char* only) {
   if (want("flight")) {
     j.key("flight").open('{');
     j.key("launchAccelG").vnum(LAUNCH_ACCEL_G, 1);
+    j.key("autoArm").vbool(AUTO_ARM && RC_ARM_CHANNEL == 0);
     j.key("apogeeLockoutMs").vint(APOGEE_LOCKOUT_MS);
     j.key("disarmInFlight").vbool(false);
     j.close('}');

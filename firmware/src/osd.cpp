@@ -7,6 +7,7 @@
 #include "state.h"
 #include "bytes.h"
 #include "flashlog.h"
+#include "io_core.h"
 #include <string.h>
 
 using namespace proto;
@@ -63,7 +64,9 @@ static void fillOsdData(OsdData& d) {
 
 static bool armedForVtx() {
     if (!OSD_ARM_REPORT) return false;
-    return R.armed || R.fc.inFlight();
+    // Recording (started on arm, stopped on disarm / after landing by the
+    // default programs), and never stop the air unit mid-flight.
+    return io::recording() || R.fc.inFlight();
 }
 
 // ----------------------------------------------------------- MSP requests

@@ -35,9 +35,15 @@
 // console command "tlmrate N" to try budgets without reflashing.
 #define TELEMETRY_BYTES_PER_SEC   140
 
-// Optional: use a handset switch to arm/disarm (drives DJI auto-recording).
-// 0 = disabled (rocket arms itself once calibrated). 5..16 = AUX channel.
+// Arming = "launch ready": starts recording (the DJI air unit records while
+// the FC is recording, see OSD_ARM_REPORT) and the pad beeps. Launch detection
+// runs whether armed or not, so a launch is always caught and logged.
+// Arm from the web UI (Arm button), the console ("arm"), ELRS, or a switch.
+// 0 = no switch. 5..16 = AUX channel (on above 1700 us).
 #define RC_ARM_CHANNEL     0
+// 1 = arm by itself once calibrated on the pad (every power-up). Off: arming
+// is always a deliberate action, so the board never starts recording on its own.
+#define AUTO_ARM           0
 #define RC_FINDME_CHANNEL  0       // switch to turn on the recovery buzzer
 
 // ------------------------------------------------------------------- OSD/MSP
@@ -55,8 +61,10 @@
 #define OSD_SEND_OPTIONS   0        // 1 = send MSP_DP_OPTIONS (some WTFOS builds)
 #define OSD_DP_RESOLUTION  0        // value used if OSD_SEND_OPTIONS=1
 
-// Report "ARMED" to the air unit (DJI starts recording on arm if enabled in
-// goggles) when the rocket is armed on the pad.
+// Report "ARMED" to the air unit while the FC is recording, and always in
+// flight. DJI O3 / O4 start recording on arm and stop on disarm when
+// auto-record is on in the goggles. Recording follows the default programs:
+// starts on arm, stops on disarm and 30 s after landing.
 #define OSD_ARM_REPORT     1
 
 // ----------------------------------------------------------------------- GPS
