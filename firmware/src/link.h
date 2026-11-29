@@ -16,4 +16,8 @@ uint32_t rawRxBytes();
 void setRate(uint32_t bytesPerSec);   // telemetry budget, until reboot (console 'tlmrate')
 uint32_t rate();            // every byte from the receiver, valid or not
 uint32_t goodFrames();
+// Downlink statistics per frame type ("fast", "status", "gps", ...).
+struct FrameInfo { const char* name; uint32_t count; float rateHz; uint32_t ageMs; const uint8_t* bytes; uint8_t len; };
+int frameKinds();
+bool frameStat(int index, FrameInfo& out);   // false if that type was never sent
 }

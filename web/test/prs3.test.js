@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeCustom, customToFields, buildCommandFrame, logrecToPrslog, isLogrecDump, parseAnyLog, phaseOf } from '../src/shared/prs3.js';
 import { CrsfStream, crsfToFields } from '../src/shared/groundlink.js';
+import { crc8 } from '../src/shared/msp.js';
 import { PHASE, FLAG } from '../src/shared/constants.js';
 
 const bytes = (hex) => new Uint8Array(hex.match(/../g).map((x) => parseInt(x, 16)));
@@ -116,4 +117,19 @@ test('raw flash log converts to a plottable PRS log', () => {
   assert.equal(log2.header.badRecords, 1);
   assert.equal(log2.events.length, 2);
   assert.equal(logrecToPrslog(new Uint8Array(0)).length > 0, true);
+});
+
+test('2-byte CRSF baro frame from the Foxeer firmware decodes (it used to throw and drop the ELRS link)', () => {
+  // link.cpp S_BARO: decimetres + 10000, no vertical speed. 0x2715 = 10005 -> 0.5 m
+  const out = [];
+  const s = new CrsfStream((f) => out.push(crsfToFields(f)));
+  const payload = [0x27, 0x15];
+  let c = crc8(0, 0x09);
+  for (const b of payload) c = crc8(c, b);
+  s.push(new Uint8Array([0xc8, 0x04, 0x09, ...payload, c]));
+  s.push(bytes(FAST));
+  assert.equal(out.length, 2, 'the stream keeps going after the baro frame');
+  assert.equal(out[0].alt, 0.5);
+  assert.equal(out[0].vspeed, undefined);
+  assert.equal(out[1].alt, 1534.12);
 });

@@ -27,6 +27,13 @@ namespace gps { const char* statusText() { return "UBX 115200"; } }
 namespace link {
 uint32_t rate() { return 140; }
 uint32_t goodFrames() { return 1234; }
+int frameKinds() { return 2; }
+bool frameStat(int i, FrameInfo& out) {
+    static const uint8_t baro[] = {0xc8, 0x04, 0x09, 0x27, 0x15, 0x00};
+    if (i != 1) return false;
+    out = FrameInfo{"baro", 42, 1.5f, 120, baro, sizeof baro};
+    return true;
+}
 }
 namespace flashlog {
 uint32_t usedRecords() { return 3; }
