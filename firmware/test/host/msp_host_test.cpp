@@ -25,6 +25,16 @@ uint32_t micros() { return s_now * 1000; }
 namespace imu { const char* typeName() { return "MPU6000"; } }
 namespace gps { const char* statusText() { return "UBX 115200"; } }
 namespace link {
+// Radio passthrough stub: an echoing radio that answers "# OK <what it got>"
+static std::string s_ptSent;
+size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
+    s_ptSent.assign((const char*)in, n);
+    std::string r = n ? "# OK " + s_ptSent : "";
+    size_t k = r.size() < cap ? r.size() : cap;
+    memcpy(out, r.data(), k);
+    return k;
+}
+bool passthroughActive() { return !s_ptSent.empty(); }
 uint32_t rate() { return 140; }
 uint32_t goodFrames() { return 1234; }
 int frameKinds() { return 2; }
@@ -136,6 +146,7 @@ int main() {
     sendText("cmd_vtx", 0x5020, "{\"cmd\":\"vtx\",\"mode\":\"pit\"}");
     sendText("config_set", 0x5011, "{\"section\":\"board\",\"data\":{}}");
     sendText("cli", 0x5040, "version");
+    sendText("radio_pt", 0x5070, "@PRS CFG?\n");
     sendText("unknown", 0x5fff, "");
     uint8_t hz[2] = {30, 0};
     send("stream_set", 0x5003, hz, 2);

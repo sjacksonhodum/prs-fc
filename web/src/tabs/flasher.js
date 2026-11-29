@@ -5,7 +5,7 @@ import { toast, confirmDialog } from '../ui/toast.js';
 import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
-import { flashEsp, espImageLayout, RadioConsole, radioEstimate, RADIO_PRESETS } from '../flasher/esp.js';
+import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, FcRadioTransport, radioEstimate, RADIO_PRESETS } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
 // LoRa radios (Heltec V3, ESP32-S3 over Web Serial). `target` matches
@@ -16,7 +16,7 @@ const DEVICES = {
   heltec_ground: { label: 'Ground radio', sub: 'Heltec V3 · LoRa · plugged into this PC', target: 'HELTEC_GROUND' },
 };
 
-const opts = { device: 'fc', target: DEFAULT_TARGET, fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator), espErase: false };
+const opts = { device: 'fc', target: DEFAULT_TARGET, fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator), espErase: false, espVia: null };
 const images = {};          // per device: { segments | data, name, hash, size }
 let espPort = null;         // the last Heltec port, reused by the settings panel
 
@@ -51,7 +51,7 @@ export default {
     function render() {
       fill(body);
       if (opts.device === 'fc') mountFc(body, fc);
-      else mountEsp(body, opts.device);
+      else mountEsp(body, opts.device, fc, ctx);
     }
     render();
   },
@@ -249,10 +249,15 @@ function mountFc(root, fc) {
 }
 
 // ---------------------------------------------------------------- LoRa radios (ESP32-S3)
-function mountEsp(root, device) {
+function mountEsp(root, device, fc, ctx) {
   const d = DEVICES[device];
   const serial = 'serial' in navigator;
   if (!serial) root.append(notice('Web Serial is not available in this browser. Use Chrome or Edge on desktop to flash the radios.', 'err'));
+  // The rocket radio, once installed, is reached through the FC's USB (like
+  // flashing an ELRS receiver through Betaflight passthrough).
+  const fcReady = () => fc.connected && !fc.sim;
+  if (opts.espVia == null) opts.espVia = fcReady() ? 'fc' : 'usb';
+  const via = () => (device === 'heltec_rocket' ? opts.espVia : 'usb');
   const fileInfo = h('div');
 
   const releases = releasePicker(d.target, async (rel, res) => setImage(new Uint8Array(await res.arrayBuffer()), rel.version));
@@ -272,7 +277,7 @@ function mountEsp(root, device) {
 
   function renderInfo() {
     const img = images[device];
-    flashBtn.disabled = !img || !serial;
+    flashBtn.disabled = !img || (via() === 'usb' ? !serial : !fcReady());
     if (!img) return fill(fileInfo);
     const other = device === 'heltec_rocket' ? 'ground' : 'rocket';
     const wrongRole = new RegExp(other, 'i').test(img.name);
@@ -280,7 +285,7 @@ function mountEsp(root, device) {
       h('dl', { class: 'kv', style: { marginTop: '14px' } },
         h('dt', 'File'), h('dd', img.name),
         h('dt', 'Size'), h('dd', fmt.bytes(img.data.length)),
-        h('dt', 'Written at'), h('dd', `0x${img.layout.address.toString(16)}${img.layout.merged ? ' (bootloader + partitions + app)' : ' (app only)'}`),
+        h('dt', 'Written at'), h('dd', via() === 'fc' ? 'App only, over the air through the FC (the bootloader stays)' : `0x${img.layout.address.toString(16)}${img.layout.merged ? ' (bootloader + partitions + app)' : ' (app only)'}`),
         h('dt', 'SHA-256'), h('dd', { title: img.hash }, `${img.hash.slice(0, 16)}…`)),
       wrongRole && notice(`The file name says "${other}". This page flashes the ${d.label.toLowerCase()}.`, 'warn'));
   }
@@ -291,9 +296,17 @@ function mountEsp(root, device) {
       field('Release', releases)),
     drop, fileInput, fileInfo);
 
+  const viaNote = h('div');
+  const paintVia = () => {
+    fill(viaNote, via() === 'fc' && !fcReady() && notice('Connect the flight computer (top right) first. The rocket radio must already run PRS LoRa firmware: the first flash is over the Heltec\'s own USB-C.', 'warn'));
+    renderInfo();
+  };
   const options = panel('Options', {},
     h('div', { class: 'fields' },
-      field('Erase all flash first', toggle({ value: opts.espErase, onChange: (v) => (opts.espErase = v) }), { help: 'Also clears the saved radio settings (they go back to the defaults).' })));
+      device === 'heltec_rocket' && field('Connection', segmented({ small: true, value: opts.espVia, options: [['fc', 'Through the flight computer'], ['usb', 'Heltec USB-C']], onChange: (v) => { opts.espVia = v; paintVia(); } }),
+        { help: 'Through the flight computer: leave the radio wired in the rocket and plug in only the FC. Updates the firmware and settings over the FC\'s UART (about 40 s). Heltec USB-C: the first flash, or to recover a radio that no longer boots.' }),
+      field('Erase all flash first', toggle({ value: opts.espErase, onChange: (v) => (opts.espErase = v) }), { help: 'USB-C only. Also clears the saved radio settings (they go back to the defaults).' })),
+    viaNote);
 
   const flashBtn = button('Flash radio', { variant: 'primary', icon: 'flasher', disabled: true, onClick: () => flash() });
   const prog = progressPanel('Flash', flashBtn);
@@ -321,15 +334,20 @@ function mountEsp(root, device) {
 
   root.append(
     h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, source, options, wiring), h('div', { class: 'stack' }, prog.el, help)),
-    radioSettingsPanel(device));
-  renderInfo();
+    radioSettingsPanel(device, fc, via));
+  paintVia();
+  const onConn = () => root.isConnected && paintVia();
+  ctx.on('connected', onConn);
+  ctx.on('disconnected', onConn);
 
   async function flash() {
     const img = images[device];
     if (!img) return;
-    if (!(await confirmDialog({ title: `Flash the ${d.label.toLowerCase()}?`, body: `Writes ${img.name} to a Heltec V3. Do not unplug it until it finishes.`, confirm: 'Flash' }))) return;
+    const overFc = via() === 'fc';
+    if (!(await confirmDialog({ title: `Flash the ${d.label.toLowerCase()}?`, body: overFc ? `Sends ${img.name} to the rocket radio through the flight computer. Keep the FC on USB and powered until it finishes (about 40 s).` : `Writes ${img.name} to a Heltec V3. Do not unplug it until it finishes.`, confirm: 'Flash' }))) return;
     flashBtn.disabled = true;
     prog.clear();
+    if (overFc) return flashOverFc(img).finally(() => (flashBtn.disabled = !images[device]));
     try {
       L('Select the Heltec\'s port (CP2102 / "USB to UART") in the browser prompt.');
       const port = await navigator.serial.requestPort();
@@ -351,10 +369,42 @@ function mountEsp(root, device) {
       flashBtn.disabled = !images[device];
     }
   }
+
+  async function flashOverFc(img) {
+    let con;
+    try {
+      const app = espAppImage(img.data);
+      con = new RadioConsole(new FcRadioTransport(fc));
+      setProgress('Connecting', null);
+      L('Opening the radio through the flight computer (telemetry pauses)…');
+      await con.open();
+      const before = await con.readCfg().catch(() => null);
+      if (!before) throw new Error('The rocket radio does not answer through the FC. Is it wired to the link UART and running PRS LoRa firmware? (First flash: use Heltec USB-C.)');
+      if (before.role !== 'rocket') throw new Error(`That radio runs the ${before.role} firmware`);
+      L(`Radio: ${before.role} firmware ${before.fw}`);
+      L(`Sending ${fmt.bytes(app.length)} app image…`);
+      const t0 = performance.now();
+      await con.ota(app, (f) => setProgress('Writing', f));
+      L(`Written and verified in ${((performance.now() - t0) / 1000).toFixed(0)} s. Restarting the radio…`);
+      setProgress('Restarting', null);
+      await new Promise((r) => setTimeout(r, 2500));
+      const after = await con.readCfg().catch(() => null);
+      setProgress('Done', 1);
+      L(after ? `Radio back up: firmware ${after.fw}, settings kept.` : 'Done. The radio did not answer yet; it may still be starting.');
+      toast('Rocket radio updated', 'ok');
+    } catch (e) {
+      L(`ERROR: ${e.message}`);
+      setProgress('Failed', null);
+      toast(`Update failed: ${e.message}`, 'error', 6000);
+      try { await con?.request('OTAABORT', (l) => (/aborted/.test(l) ? true : null), 1000); } catch {}
+    } finally {
+      await con?.close();
+    }
+  }
 }
 
 // ---------------------------------------------------------------- radio settings
-function radioSettingsPanel(device) {
+function radioSettingsPanel(device, fc, via) {
   let con = null;
   const status = h('span', { class: 'panel-sub' }, 'Not connected');
   const current = h('div', { class: 'small muted' }, 'Connect to read what the radio is set to.');
@@ -398,9 +448,12 @@ function radioSettingsPanel(device) {
 
   async function connect() {
     try {
-      const port = espPort && !espPort.readable ? espPort : await navigator.serial.requestPort();
-      espPort = port;
-      con = new RadioConsole(port);
+      if (via() === 'fc') con = new RadioConsole(new FcRadioTransport(fc));
+      else {
+        const port = espPort && !espPort.readable ? espPort : await navigator.serial.requestPort();
+        espPort = port;
+        con = new RadioConsole(new SerialRadioTransport(port));
+      }
       await con.open();
       text(status, 'Connected, asking the radio…');
       await new Promise((r) => setTimeout(r, 300));
@@ -419,7 +472,7 @@ function radioSettingsPanel(device) {
   async function read() {
     const c = await con.readCfg();
     const expected = device === 'heltec_rocket' ? 'rocket' : 'ground';
-    text(status, `${c.role} radio · fw ${c.fw}`);
+    text(status, `${c.role} radio · fw ${c.fw} · ${con.label}`);
     fill(current,
       `On the radio: ${c.freqMHz.toFixed(3)} MHz · SF${c.sf} · ${c.bwKHz} kHz · 4/${c.cr} · ${c.powerDbm} dBm · net ${c.net}`,
       c.role !== expected && h('div', { style: { color: 'var(--warn)' } }, `This board runs the ${c.role} firmware. Pick "${c.role === 'rocket' ? 'Rocket' : 'Ground'} radio" above or flash it.`));

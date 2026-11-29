@@ -20,6 +20,7 @@ export const CMD = {
   CLI: 0x5040, // <- utf8 line -> utf8 output
   REBOOT: 0x5050, // <- u8 mode (0 normal, 1 DFU bootloader)
   OSD_FONT_WRITE: 0x5060, // <- u8 char code + 54 bytes (MAX7456 format) -> empty. Rejected while armed
+  RADIO_PT: 0x5070, // <- bytes to the rocket LoRa radio -> bytes it sent back (Foxeer firmware, LINK_MODE_LORA)
   SIM: 0x50f0, // <- JSON sim control (simulator only)
 };
 

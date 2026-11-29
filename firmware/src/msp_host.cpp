@@ -31,7 +31,7 @@ enum : uint16_t {
   FC_INFO = 0x5001, TELEMETRY = 0x5002, STREAM_SET = 0x5003, GPS_SV = 0x5004, STATUS = 0x5005,
   DOWNLINK = 0x5006, CONFIG_GET = 0x5010, CONFIG_SET = 0x5011, CONFIG_SAVE = 0x5012,
   CONFIG_DEFAULTS = 0x5013, COMMAND = 0x5020, EVENT = 0x5021, LOG_LIST = 0x5030, LOG_READ = 0x5031,
-  LOG_ERASE = 0x5032, CLI = 0x5040, REBOOT = 0x5050, OSD_FONT_WRITE = 0x5060, SIM = 0x50F0,
+  LOG_ERASE = 0x5032, CLI = 0x5040, REBOOT = 0x5050, OSD_FONT_WRITE = 0x5060, RADIO_PT = 0x5070, SIM = 0x50F0,
 };
 
 constexpr const char* API_VERSION = "1.0";
@@ -517,6 +517,14 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       if (n && p[0] == 1) sys::rebootToDfu();
       sys::reboot();
       return;
+    }
+    case RADIO_PT: {
+      // Bytes to the rocket LoRa radio; reply = what it sent back.
+      if (LINK_MODE != LINK_MODE_LORA) return replyText(cmd, "the link UART is not set to the LoRa radio (LINK_MODE)", true);
+      if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
+      static uint8_t buf[1024];
+      size_t k = link::passthrough(p, n, buf, sizeof buf);
+      return reply(cmd, buf, k);
     }
     case OSD_FONT_WRITE:
       return replyText(cmd, "This board's OSD is MSP DisplayPort (DJI / Walksnail / HDZero): no analog font chip to write", true);

@@ -54,6 +54,9 @@ struct FrameStat {
 };
 static FrameStat s_stat[KINDS];
 
+static bool s_pt = false;
+static uint32_t s_ptMs = 0;
+
 static void noteSent(int kind, const uint8_t* f, size_t n) {
     FrameStat& st = s_stat[kind];
     st.count++;
@@ -71,6 +74,22 @@ void begin() {
 }
 
 void onCommand(CommandHandler h) { s_handler = h; }
+
+bool passthroughActive() { return s_pt; }
+
+size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
+    if (!s_pt) {
+        // entering: throw away half-read telemetry traffic from the radio
+        while (ser.available()) ser.read();
+        parser.reset();
+        s_pt = true;
+    }
+    s_ptMs = millis();
+    if (n) ser.write(in, n);
+    size_t k = 0;
+    while (k < cap && ser.available()) out[k++] = (uint8_t)ser.read();
+    return k;
+}
 void setBaud(uint32_t baud) { ser.end(); ser.begin(baud); s_baud = baud; parser.reset(); }
 uint32_t baud() { return s_baud; }
 uint32_t rawRxBytes() { return s_rawRx; }
@@ -166,6 +185,12 @@ static void handleFrame() {
 }
 
 void poll() {
+    if (s_pt) {
+        if (millis() - s_ptMs < 4000) return;      // radio bytes wait for the configurator
+        s_pt = false;
+        while (ser.available()) ser.read();
+        parser.reset();
+    }
     uint32_t nowUs = micros();
     int budget = 512;
     while (ser.available() && budget--) {

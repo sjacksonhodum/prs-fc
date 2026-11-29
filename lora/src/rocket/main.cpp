@@ -9,11 +9,17 @@
 // After every second packet (every packet for 3 s after the ground spoke)
 // the radio listens for a short window, which is when the ground transmits.
 // No flight logic runs here: if this board resets, the FC flies on.
+//
+// FC passthrough: on the bench the configurator can reach this board through
+// the FC's USB (MSP RADIO_PT). Those arrive on the FC UART as text lines
+// starting with "@PRS " (settings, firmware update; common/console.h), and
+// the replies go back the same way.
 #include <Arduino.h>
 #include "common/board.h"
 #include "common/settings.h"
 #include "common/radio.h"
 #include "common/view.h"
+#include "common/console.h"
 #include "crsf.h"
 #include "rocket_proto.h"
 
@@ -194,11 +200,43 @@ static void radioPoll() {
     }
 }
 
+static uint32_t ptQuietUntil = 0;     // no RadioStatus frames while a passthrough session talks
+
+static void fcLine(const char* line) {
+    bool changed;
+    ptQuietUntil = millis() + 5000;
+    if (consoleLine(line, FC, changed)) {
+        if (changed) {
+            rs = RS::IDLE;
+            prsradio::begin();
+        }
+    } else {
+        FC.print("# unknown command\n");
+    }
+}
+
 static void fcPoll() {
-    int budget = 512;
+    static char line[1200];
+    static size_t ln = 0;
+    int budget = 1200;
     while (FC.available() && budget--) {
         uint8_t b = FC.read();
         fcBytesAcc++;
+        // Passthrough text lines next to the CRSF frames. A line must start
+        // with "@PRS " and be printable ASCII, so telemetry bytes that happen
+        // to look like '@' never start one.
+        static const char PFX[] = "@PRS ";
+        if (b == '\n' && ln >= 5) {
+            line[ln] = 0;
+            ln = 0;
+            fcLine(line);
+        } else if (b == '\r') {
+        } else if (ln < 5 ? b == (uint8_t)PFX[ln] : (b >= 0x20 && b < 0x7f && ln < sizeof line - 1)) {
+            line[ln++] = (char)b;
+        } else {
+            ln = b == '@' ? 1 : 0;
+            if (ln) line[0] = '@';
+        }
         if (fcParser.feed(b)) {
             fcFrames++;
             lastFcMs = millis();
@@ -223,7 +261,7 @@ static void usbPoll() {
         line[n] = 0;
         n = 0;
         bool changed;
-        if (settingsCommand(line, Serial, changed)) {
+        if (consoleLine(line, Serial, changed)) {
             if (changed) {
                 rs = RS::IDLE;
                 int st = prsradio::begin();
@@ -284,11 +322,16 @@ void setup() {
 void loop() {
     uint32_t now = millis();
     fcPoll();
+    if (otaActive()) {           // firmware update in progress: radio quiet, nothing else
+        if (rs != RS::IDLE) { radio.standby(); rs = RS::IDLE; }
+        usbPoll();
+        return;
+    }
     radioPoll();
     usbPoll();
 
     static uint32_t lastStatusMs = 0;
-    if (now - lastStatusMs >= 250) { lastStatusMs = now; sendRadioStatus(); }
+    if (now - lastStatusMs >= 250 && (int32_t)(now - ptQuietUntil) > 0) { lastStatusMs = now; sendRadioStatus(); }
 
     if (now - fcRateMs >= 1000) {
         fcRateMs = now;

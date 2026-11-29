@@ -106,6 +106,8 @@ assert.match(decodeText(cs.payload), /config\.h/);
 ok('CONFIG_SET refused with a reason (settings are compiled in)');
 
 assert.match(decodeText(one('cli').payload), /PRS-FC console got 'version'/);
+assert.equal(decodeText(one('radio_pt').payload), '# OK @PRS CFG?\n');
+ok('RADIO_PT: bytes reach the LoRa radio, its reply comes back');
 assert.equal(one('unknown').dir, DIR_ERROR);
 assert.equal(one('stream_set').payload.length, 0);
 ok('CLI, unknown command error, STREAM_SET');

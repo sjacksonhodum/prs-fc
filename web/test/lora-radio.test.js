@@ -62,3 +62,68 @@ test('every ground-station command has a radio command for the Foxeer firmware e
   assert.equal(f[8], 10);
   assert.equal(f[11], 1);
 });
+
+// A fake rocket radio behind the FC: the same console rules as
+// lora/src/common/console.cpp (offsets, CRC per chunk, ERR lines).
+import { RadioConsole, crc32, espAppImage } from '../src/flasher/esp.js';
+
+function fakeRadio({ garbleOnce = false } = {}) {
+  const st = { written: [], size: 0, done: 0, ended: false, garbled: false, cfg: 'f=915.000 sf=8 bw=500 cr=5 p=22 net=1 role=rocket fw=abc' };
+  let onBytes;
+  const enc = new TextEncoder();
+  const say = (s) => setTimeout(() => onBytes(enc.encode(s)), 1);
+  const handle = (line) => {
+    assert.ok(line.startsWith('@PRS '), 'passthrough lines carry the @PRS prefix');
+    const l = line.slice(5);
+    if (l === 'CFG?') return say(`\xc8\x07\x80L# CFG ${st.cfg}\n`);         // stray telemetry bytes in front
+    let m;
+    if ((m = l.match(/^OTA (\d+)$/))) { st.size = +m[1]; st.done = 0; return say('# OTA READY\n'); }
+    if ((m = l.match(/^OTAW (\d+) ([0-9a-f]+) (\S+)$/))) {
+      const off = +m[1];
+      const data = Uint8Array.from(atob(m[3]), (c) => c.charCodeAt(0));
+      if (garbleOnce && !st.garbled && off > 0) { st.garbled = true; data[3] ^= 0x40; }
+      if (off < st.done) return say(`# OTA OK ${st.done}\n`);
+      if (off !== st.done) return say(`# OTA ERR expected offset ${st.done}\n`);
+      if (crc32(data) !== parseInt(m[2], 16)) return say(`# OTA ERR crc at ${off}, resend\n`);
+      st.written.push(...data);
+      st.done += data.length;
+      return say(`# OTA OK ${st.done}\n`);
+    }
+    if (l === 'OTAEND') { st.ended = st.done === st.size; return say(st.ended ? '# OTA DONE, restarting\n' : '# OTA ERR incomplete\n'); }
+    return say('# unknown command\n');
+  };
+  const transport = {
+    label: 'fake FC',
+    async open(cb) { onBytes = cb; },
+    async write(bytes) { for (const line of new TextDecoder().decode(bytes).split('\n').filter(Boolean)) handle(line); },
+    async close() {},
+  };
+  return { st, transport };
+}
+
+test('crc32 is the standard one (matches the radio)', () => {
+  assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+});
+
+test('settings and a firmware update through the FC passthrough', async () => {
+  const { st, transport } = fakeRadio({ garbleOnce: true });
+  const con = new RadioConsole(transport);
+  await con.open();
+  const c = await con.readCfg();
+  assert.equal(c.role, 'rocket');
+  assert.equal(c.sf, 8);
+  // merged image -> app part only
+  const merged = new Uint8Array(0x10000 + 3000);
+  merged[0] = 0xe9; merged[0x8000] = 0xaa; merged[0x8001] = 0x50;
+  for (let i = 0x10000; i < merged.length; i++) merged[i] = (i * 7) & 0xff;
+  merged[0x10000] = 0xe9;
+  const app = espAppImage(merged);
+  assert.equal(app.length, 3000);
+  const seen = [];
+  await con.ota(app, (f) => seen.push(f));
+  assert.ok(st.garbled, 'one chunk arrived corrupted');
+  assert.ok(st.ended);
+  assert.deepEqual(st.written, [...app], 'image arrives intact after the resend');
+  assert.equal(seen[seen.length - 1], 1);
+  await con.close();
+});

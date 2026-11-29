@@ -28,6 +28,7 @@ Configs saved for boards that no longer exist (F722, custom) load with the Foxee
 | CLI | `console::execLine` | Every console command except `dump` |
 | REBOOT | `sys::reboot` / `sys::rebootToDfu` | Refused in flight |
 | DOWNLINK | link counters, per-frame stats | `mode` (lora / crsf / airport), `radioAgeMs` (last report from the rocket Heltec), each frame type's rate, count and last bytes |
+| RADIO_PT | `link::passthrough` | Bytes to and from the rocket LoRa radio on the link UART: the flasher updates its firmware and settings through the FC. Telemetry pauses until 4 s after the last call; refused in flight |
 | GPS_SV, OSD_FONT_WRITE, SIM | empty / refused | No satellite list from the GPS driver; no analog OSD chip; the simulator protocol is sim-only |
 
 Tests: `make -C firmware/test/host msp` compiles the real `msp_host.cpp` on the PC with stubbed drivers and checks every reply with the configurator's parsers. On hardware: `cd web && npm run conformance -- --port /dev/tty.usbmodem*`.
