@@ -100,6 +100,7 @@ test('LED engine: status roles, overlays, programmer override', () => {
 test('lint: motor pad used twice, NeoPixel on a pad without a timer, missing debug input', () => {
   const c = makeDefaults();
   c.io.outputs[0] = { ...c.io.outputs[0], enabled: true, pin: c.servos.outputs[0].pin };
+  c.leds.enabled = true; // off by default on the Foxeer
   c.leds.pin = 'PC13';
   c.io.inputs[0].enabled = false;
   c.osd.profiles[0].layouts.analog.push({ id: 'debug_input', x: 1, y: 1 });

@@ -41,7 +41,8 @@ class FakeSerial : public Print {
   size_t write(uint8_t c) override { out.push_back((char)c); return 1; }
   using Print::write;
   void flush() {}
-  int availableForWrite() { return 4096; }
+  int room = 127;                      // stm32duino default CDC queue (2 x 64 B) minus one
+  int availableForWrite() { return room; }
   int available() { return 0; }
   int read() { return -1; }
   explicit operator bool() const { return true; }

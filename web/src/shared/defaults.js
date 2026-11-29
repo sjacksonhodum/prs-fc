@@ -136,7 +136,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
     recording: {
       method: 'rail',
       railId: 1,
-      pin: 'PB5',
+      pin: '', // GPIO record trigger: pick a free pad on Pin I/O (all motor pads have defaults)
       pulseMs: 400,
       runcamUart: 0,
       timeout: { enabled: true, durationS: 300, from: 'record_start', warnS: 30, onTimeout: 'stop' },
@@ -168,8 +168,8 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       fields: { attitude: true, gyro: true, acc: true, baro: true, gps: true, power: true, rx: true, rails: true, io: true },
       whenFull: 'stop',
     },
-    vtx: { protocol: 'smartaudio', band: 'R', channel: 1, power: 1 },
-    beeper: { enabled: true, pin: 'PC13', type: 'active', inverted: false },
+    vtx: { protocol: 'none', band: 'R', channel: 1, power: 1 }, // the Foxeer firmware has no VTX control yet
+    beeper: { enabled: true, pin: t.fixedPins?.beeper || '', type: 'active', inverted: false }, // Foxeer: PD2, active high
     io: {
       // Motor pads and spare pins used as plain GPIO.
       outputs: [
@@ -180,7 +180,9 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       ],
     },
     leds: {
-      enabled: true,
+      // Off on the Foxeer H743, matching firmware/src/config_defaults.cpp: the
+      // bit-banged NeoPixel driver drops ELRS receiver bytes at 420 kbaud.
+      enabled: false,
       pin: (t.extraPads || []).find((p) => p[0] === 'LED')?.[1] || '',
       count: 4,
       order: 'GRB',
@@ -239,7 +241,7 @@ export function defaultPrograms() {
     P('Switches', 'AUX4 low: beeper off', 'aux_off', [A('buzzer', { pattern: 'off' })], { params: SW(8) }),
     P('Power', 'Wake everything on arm', 'arm', [A('system_wake'), A('rail_all', { state: 'on' }), A('vtx', { mode: 'run' })]),
     P('Power', 'VTX pit mode at power on', 'boot', [A('vtx', { mode: 'pit' })]),
-    P('Power', 'Low battery saver', 'vbat_below', [A('system_idle'), A('gps_rate', { hz: '1' }), A('led', { target: 'all', effect: 'blink', color: '#ff7800', seconds: 0 })], { params: { volts: 6.9 }, delayMs: 3000, once: true, phases: ['SAFE', 'PAD', 'LANDED'] }),
+    P('Power', 'Low battery saver', 'vbat_below', [A('system_idle'), A('gps_rate', { hz: '1' }), A('led', { target: 'all', effect: 'blink', color: '#ff7800', seconds: 0 })], { params: { volts: 13.8 }, delayMs: 3000, once: true, phases: ['SAFE', 'PAD', 'LANDED'] }),
     P('Recovery', 'Landed: VTX to pit, beacon on', 'landed', [A('vtx', { mode: 'pit' }), A('rail', { rail: 4, state: 'on' }), A('buzzer', { pattern: 'beacon' })], { delayMs: 20000, once: true }),
     P('Recovery', 'Link lost on ground: beacon', 'rx_lost', [A('buzzer', { pattern: 'beacon' })], { delayMs: 10000, phases: ['LANDED'], enabled: false }),
     P('Beeper', 'Beep when armed', 'arm', [A('buzzer', { pattern: 'short' }), A('wait', { ms: 300 }), A('buzzer', { pattern: 'off' })]),
