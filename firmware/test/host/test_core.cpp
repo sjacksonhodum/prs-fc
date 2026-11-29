@@ -401,7 +401,13 @@ static void testDjiOsd() {
     printf("[dji stock osd]\n");
     uint8_t buf[255];
     size_t n = djiosd::encodeOsdConfig(buf, sizeof buf, true);
-    CHECK(n == 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 2 * djiosd::ITEM_COUNT + 1 + 5 + 2 + 5 + 2 + 1, "osd config size %zu", n);
+    CHECK(n == 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 2 * djiosd::ITEM_COUNT + 1 + 5 + 2 + 5 + 2 + 1 + 2 + 2, "osd config size %zu (BF 4.5 / API 1.46 layout)", n);
+    CHECK(buf[0] == 0x01 && buf[1] == 0, "stock mode: OSD feature only, video system auto");
+    {
+        uint8_t hd[255];
+        size_t m = djiosd::encodeOsdConfig(hd, sizeof hd, true, true);
+        CHECK(m == n && hd[0] == 0x61 && hd[1] == 3, "HD canvas mode: MSP device + detected flags, video system HD (as Betaflight)");
+    }
     CHECK(n + 6 <= 255 + 6 && n <= 255, "fits one MSP frame");
     CHECK(buf[2] == 1 && buf[7] == djiosd::ITEM_COUNT, "metric + item count");
     // decode every element back and check it lands where the layout says

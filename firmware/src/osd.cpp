@@ -91,7 +91,7 @@ static void handleRequest(uint8_t cmd, const uint8_t* p, uint8_t len) {
     }
     case msp::OSD_CONFIG: {
         // Element layout for the stock DJI "Custom OSD" (see dji_osd.h)
-        size_t len = djiosd::encodeOsdConfig(b, sizeof b, OSD_METRIC);
+        size_t len = djiosd::encodeOsdConfig(b, sizeof b, OSD_METRIC, OSD_DJI_HD);
         reply(cmd, b, len);
         return;
     }
@@ -206,11 +206,20 @@ static void pump() {
         for (int r = 0; r < canvas.rows(); r++) s_rowDirty[r] = !rowBlank(r);
         s_needDraw = true;
     }
+    // Betaflight never sends more than 30 characters in one write string
+    // (MSP_OSD_MAX_STRING_LENGTH in io/displayport_msp.c), and DJI air units
+    // are built against that, so each row goes out in chunks of <= 30.
+    constexpr int DP_CHUNK = 30;
     for (int r = 0; r < canvas.rows(); r++) {
         if (!s_rowDirty[r]) continue;
-        size_t n = msp::dpWrite(r, 0, 0, canvas.row(r), canvas.cols(), s_out, sizeof s_out);
-        if (!room(n)) return;
-        ser.write(s_out, n);
+        const int cols = canvas.cols();
+        size_t total = 0;
+        for (int c = 0; c < cols; c += DP_CHUNK) total += 4 + 6 + (size_t)min(DP_CHUNK, cols - c);
+        if (!room(total)) return;          // whole row or nothing, so rows never half-update
+        for (int c = 0; c < cols; c += DP_CHUNK) {
+            size_t n = msp::dpWrite(r, c, 0, canvas.row(r) + c, min(DP_CHUNK, cols - c), s_out, sizeof s_out);
+            ser.write(s_out, n);
+        }
         s_rowDirty[r] = false;
         s_needDraw = true;
     }

@@ -58,6 +58,12 @@
 #define OSD_BAUD           115200
 #define OSD_REFRESH_HZ     10
 #define OSD_METRIC         1        // 0 = feet
+// 1 = DJI O3 / O4 / WTFOS / Walksnail / HDZero: tell the air unit (like
+//     Betaflight does) that this FC drives an HD MSP DisplayPort canvas, and
+//     it shows our full rocket OSD. Enable custom OSD / canvas in the goggles.
+// 0 = stock Caddx Vista / DJI Air Unit (no WTFOS): the goggles draw their own
+//     widgets fed by the legacy MSP replies.
+#define OSD_DJI_HD         1
 #define OSD_SEND_OPTIONS   0        // 1 = send MSP_DP_OPTIONS (some WTFOS builds)
 #define OSD_DP_RESOLUTION  0        // value used if OSD_SEND_OPTIONS=1
 

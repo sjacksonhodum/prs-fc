@@ -30,8 +30,13 @@ struct Element { uint8_t item; uint8_t x, y; const char* what; };
 extern const Element LAYOUT[];
 extern const size_t LAYOUT_N;
 
-// MSP_OSD_CONFIG reply payload (Betaflight 4.1+ format). Returns length.
-size_t encodeOsdConfig(uint8_t* out, size_t cap, bool metric);
+// MSP_OSD_CONFIG reply payload, Betaflight 4.5 (API 1.46) format. Returns length.
+//  hd = true : what Betaflight sends when driving a DJI O3 / O4 / WTFOS canvas:
+//              flags "MSP DisplayPort device, detected", video system HD. The
+//              air unit then shows the FC's own DisplayPort screen.
+//  hd = false: stock Caddx Vista / DJI Air Unit: the goggles draw their own
+//              widgets at the LAYOUT positions below.
+size_t encodeOsdConfig(uint8_t* out, size_t cap, bool metric, bool hd = false);
 
 // Craft-name text for the stock goggles: cycles every 2 s through the flight
 // state + altitude, max altitude and any warning. Upper-case, <= 15 chars.
