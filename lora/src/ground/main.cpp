@@ -16,6 +16,7 @@
 #include "common/settings.h"
 #include "common/radio.h"
 #include "common/view.h"
+#include "common/console.h"
 #include "crsf.h"
 #include "rocket_proto.h"
 
@@ -166,7 +167,7 @@ static void usbPoll() {
             size_t fn = parseHex(line + 3, f, sizeof f);
             if (fn >= 4) { setPending(f, fn); Serial.printf("# TX queued %u bytes\n", (unsigned)fn); }
             else Serial.print("# TX ERR need hex bytes\n");
-        } else if (settingsCommand(line, Serial, changed)) {
+        } else if (consoleLine(line, Serial, changed)) {
             if (changed) {
                 int st = prsradio::begin();
                 if (st) Serial.printf("# radio init failed (%d)\n", st);
@@ -321,6 +322,7 @@ void loop() {
         }
     }
     usbPoll();
+    if (otaActive()) return;
 
     if (now - rxRateMs >= 1000) {
         rxRateMs = now;

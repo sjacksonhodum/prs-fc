@@ -50,79 +50,174 @@ export function cfgLine(s) {
   return `CFG f=${Number(s.freqMHz).toFixed(3)} sf=${s.sf} bw=${s.bwKHz} cr=${s.cr} p=${s.powerDbm} net=${s.net}\n`;
 }
 
-export class RadioConsole {
-  constructor(port, onLine) {
-    this.port = port;
-    this.onLine = onLine;
-    this.waiters = [];
-  }
-  async open() {
+// Two ways to reach a radio's console: its own USB port, or (rocket radio,
+// installed) through the flight computer's USB with MSP RADIO_PT.
+export class SerialRadioTransport {
+  constructor(port) { this.port = port; this.label = 'Heltec USB'; }
+  async open(onBytes) {
     await this.port.open({ baudRate: RADIO_BAUD });
     // Release DTR/RTS so the auto-reset circuit leaves the ESP32 running.
     try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
     this.writer = this.port.writable.getWriter();
     this.closed = false;
-    this.#loop();
-  }
-  async #loop() {
-    const dec = new TextDecoder();
-    let text = '';
-    while (!this.closed && this.port.readable) {
-      const reader = this.port.readable.getReader();
-      this.reader = reader;
-      try {
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          text += dec.decode(value, { stream: true });
-          let i;
-          while ((i = text.indexOf('\n')) >= 0) {
-            const line = text.slice(0, i).replace(/\r$/, '');
-            text = text.slice(i + 1);
-            this.onLine?.(line);
-            this.waiters = this.waiters.filter((w) => !w(line));
+    (async () => {
+      while (!this.closed && this.port.readable) {
+        const reader = this.port.readable.getReader();
+        this.reader = reader;
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            onBytes(value);
           }
-          if (text.length > 4096) text = '';
+        } catch {
+          break;
+        } finally {
+          reader.releaseLock();
         }
-      } catch {
-        break;
-      } finally {
-        reader.releaseLock();
       }
-    }
+    })();
   }
-  async send(s) {
-    await this.writer.write(new TextEncoder().encode(s));
-  }
-  // Send a line and wait for a reply line that `match` accepts.
-  request(s, match, timeoutMs = 2500) {
-    return new Promise((resolve, reject) => {
-      const t = setTimeout(() => { this.waiters = this.waiters.filter((w) => w !== fn); reject(new Error('No reply from the radio')); }, timeoutMs);
-      const fn = (line) => {
-        const r = match(line);
-        if (r == null) return false;
-        clearTimeout(t);
-        resolve(r);
-        return true;
-      };
-      this.waiters.push(fn);
-      this.send(s).catch(reject);
-    });
-  }
-  async readCfg() {
-    return this.request('CFG?\n', parseCfg);
-  }
-  async applyCfg(s) {
-    const r = await this.request(cfgLine(s), (l) => (/^#\s*CFG OK/.test(l) ? true : /^#\s*CFG ERR\s*(.*)/.test(l) ? l.replace(/^#\s*CFG ERR\s*/, '') : null));
-    if (r !== true) throw new Error(r);
-    return this.readCfg();
-  }
+  write(bytes) { return this.writer.write(bytes); }
   async close() {
     this.closed = true;
     try { await this.reader?.cancel(); } catch {}
     try { this.writer?.releaseLock(); } catch {}
     try { await this.port.close(); } catch {}
   }
+}
+
+export class FcRadioTransport {
+  constructor(fc) { this.fc = fc; this.label = 'through the flight computer'; this.queue = []; }
+  async open(onBytes, onError) {
+    if (!this.fc.connected || this.fc.sim) throw new Error('Connect the flight computer over USB first');
+    await this.fc.radioPassthrough();          // fails here if the firmware has no passthrough / not in LoRa mode
+    this.closed = false;
+    (async () => {
+      while (!this.closed) {
+        const item = this.queue.shift();
+        try {
+          const back = await this.fc.radioPassthrough(item?.bytes);
+          item?.resolve();
+          if (back?.length) onBytes(back);
+        } catch (e) {
+          item?.reject(e);
+          onError?.(e);
+        }
+        if (!this.queue.length) await new Promise((r) => setTimeout(r, item ? 15 : 40));
+      }
+    })();
+  }
+  write(bytes) {
+    const parts = [];
+    for (let i = 0; i < bytes.length; i += 1000) {
+      parts.push(new Promise((resolve, reject) => this.queue.push({ bytes: bytes.subarray(i, i + 1000), resolve, reject })));
+    }
+    return Promise.all(parts);
+  }
+  async close() { this.closed = true; }
+}
+
+const ERR_RE = /^# (?:CFG|OTA) ERR\s*(.*)$/;
+
+export class RadioConsole {
+  constructor(transport, onLine) {
+    this.transport = transport;
+    this.onLine = onLine;
+    this.waiters = [];
+  }
+  get label() { return this.transport.label; }
+  async open() {
+    const dec = new TextDecoder();
+    let text = '';
+    await this.transport.open((value) => {
+      text += dec.decode(value, { stream: true });
+      let i;
+      while ((i = text.indexOf('\n')) >= 0) {
+        let line = text.slice(0, i).replace(/\r$/, '');
+        text = text.slice(i + 1);
+        // Through the FC, stray telemetry bytes can sit in front of a reply.
+        const k = line.indexOf('# ');
+        if (k > 0) line = line.slice(k);
+        this.onLine?.(line);
+        this.waiters = this.waiters.filter((w) => !w(line));
+      }
+      if (text.length > 4096) text = '';
+    }, (e) => { for (const w of this.waiters) w(null, e); this.waiters = []; });
+  }
+  send(s) {
+    return this.transport.write(new TextEncoder().encode(s));
+  }
+  // Send a command and wait for a reply line that `match` accepts. "# CFG/OTA ERR" rejects.
+  request(cmd, match, timeoutMs = 2500) {
+    return new Promise((resolve, reject) => {
+      const done = (fn, v) => { clearTimeout(t); fn(v); };
+      const t = setTimeout(() => { this.waiters = this.waiters.filter((w) => w !== fn); reject(new Error('No reply from the radio')); }, timeoutMs);
+      const fn = (line, err) => {
+        if (err) { done(reject, err); return true; }
+        const e = line.match(ERR_RE);
+        if (e) { done(reject, new Error(e[1] || 'refused')); return true; }
+        const r = match(line);
+        if (r == null) return false;
+        done(resolve, r);
+        return true;
+      };
+      this.waiters.push(fn);
+      this.send(`@PRS ${cmd}\n`).catch((e) => done(reject, e));
+    });
+  }
+  readCfg() {
+    return this.request('CFG?', parseCfg);
+  }
+  async applyCfg(s) {
+    await this.request(cfgLine(s).trim(), (l) => (/^#\s*CFG OK/.test(l) ? true : null));
+    return this.readCfg();
+  }
+  // Firmware update of the running radio (app image, not the merged one).
+  async ota(app, progress = () => {}) {
+    await this.request(`OTA ${app.length}`, (l) => (/^# OTA READY/.test(l) ? true : null), 8000);
+    const CHUNK = 696;                         // 928 base64 chars: one line fits one RADIO_PT request
+    let off = 0;
+    while (off < app.length) {
+      const chunk = app.subarray(off, off + CHUNK);
+      let b = '';
+      for (const x of chunk) b += String.fromCharCode(x);
+      const line = `OTAW ${off} ${crc32(chunk).toString(16)} ${btoa(b)}`;
+      let next = null;
+      for (let tries = 0; next == null; tries++) {
+        try {
+          next = await this.request(line, (l) => { const m = l.match(/^# OTA OK (\d+)/); return m ? Number(m[1]) : null; }, 3000);
+        } catch (e) {
+          if (tries >= 4 || !/crc|No reply/.test(e.message)) throw e;   // garbled on the wire: send it again
+        }
+      }
+      off = next;
+      progress(off / app.length);
+    }
+    await this.request('OTAEND', (l) => (/^# OTA DONE/.test(l) ? true : null), 20000);
+  }
+  async close() {
+    for (const w of this.waiters) w(null, new Error('closed'));
+    this.waiters = [];
+    await this.transport.close();
+  }
+}
+
+export function crc32(p) {
+  let c = 0xffffffff;
+  for (const b of p) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// The app part of a merged image (what an over-the-air update writes).
+export function espAppImage(data) {
+  const { merged } = espImageLayout(data);
+  const app = merged ? data.subarray(0x10000) : data;
+  if (app[0] !== 0xe9) throw new Error('No app image at 0x10000');
+  return app;
 }
 
 // ---- what a setting gets you ------------------------------------------------------

@@ -17,17 +17,25 @@ The main link between the rocket and the ground. It uses two Heltec V3 boards, e
 
 ## Flashing
 
-The easiest way is the configurator's **Tools › Firmware flasher**.
-1. Pick **Rocket radio** or **Ground radio**.
-2. Choose the release, or drop in `firmware-merged.bin`.
-3. Flash.
-4. In the **LoRa radio settings** panel, apply the same settings to both radios.
+Use the configurator's **Tools › Firmware flasher**.
+
+**Rocket radio, already wired into the rocket:** pick **Rocket radio**, set **Connection: Through the flight computer**, and plug in only the FC's USB. This works like flashing an ELRS receiver through Betaflight passthrough:
+- The firmware update (about 40 s) and the **LoRa radio settings** go over the FC's link UART, so you never need to reach the Heltec's USB-C.
+- Telemetry to the radio pauses while you're connected and resumes 4 s after you close the connection.
+- The FC refuses passthrough in flight.
+
+**First flash, the ground radio, or a radio that no longer boots:** pick the radio, use **Heltec USB-C**, choose the release (or drop in `firmware-merged.bin`) and flash. Then apply the same **LoRa radio settings** to both radios.
 
 To flash by hand: `pio run -e heltec_rocket -t upload` and `pio run -e heltec_ground -t upload`. To publish the images to the web flasher: `cd ../web && npm run firmware:release`.
 
-If the board isn't found:
+If the board isn't found over USB-C:
 - Use a USB-C data cable; some are charge-only.
 - Hold PRG, tap RST, release PRG, then flash.
+
+**How the passthrough works:**
+- The configurator sends MSP `RADIO_PT` (0x5070) to the FC, and the FC relays the bytes to the Heltec. While the session lasts, the FC pauses telemetry.
+- The Heltec accepts text lines starting with `@PRS ` on that UART (`src/common/console.h`). Firmware updates go in 696-byte chunks, each with a CRC-32 and an acknowledgement. A garbled chunk is sent again.
+- At the end, the ESP32 checks the whole image before switching to it, so a broken transfer leaves the old firmware running.
 
 ## Wiring (rocket radio)
 
@@ -63,6 +71,8 @@ CFG?                                          current settings
 CFG f=915.000 sf=8 bw=500 cr=5 p=22 net=1     change and save (any subset)
 CFG defaults
 STAT?                                         rocket radio counters
+ID?                                           role and firmware version
+OTA / OTAW / OTAEND                           firmware update (the flasher does this)
 ```
 
 ## How the link works

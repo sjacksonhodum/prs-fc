@@ -74,6 +74,11 @@ export class FcClient extends Emitter {
     this.emit('connected', this.info);
   }
 
+  // Rocket LoRa radio through the FC (bench only): write bytes, get what it sent back.
+  radioPassthrough(bytes = new Uint8Array(0)) {
+    return this.request(CMD.RADIO_PT, bytes, { timeout: 1500 });
+  }
+
   async disconnect() {
     if (!this.transport) return;
     try { await this.request(CMD.STREAM_SET, new Uint8Array([0, 0]), { timeout: 300 }); } catch {}
