@@ -114,7 +114,7 @@ static void drainFlightEvents() {
         switch (ev.code) {
         case EV_CALIBRATED:
             if (R.fc.state() == FlightState::PAD) {
-                R.armed = (RC_ARM_CHANNEL == 0);       // auto-arm unless a switch controls it
+                if (AUTO_ARM && RC_ARM_CHANNEL == 0) R.armed = true;   // otherwise arming is deliberate
                 beeper::chirp(2, 80, 100);
             }
             break;
@@ -138,7 +138,9 @@ bool runCommand(const CommandMsg& c, const char* src) {
     case CMD_LOG_STOP: R.forceLog = false; break;
     case CMD_FINDME: R.findMe = c.arg != 0; break;
     case CMD_ARM:
-        if (st != FlightState::PAD) { ok = false; why = "NOT ON PAD"; break; }
+        // Arm only on the pad; disarm anywhere on the ground (incl. after landing).
+        if (c.arg != 0 && st != FlightState::PAD) { ok = false; why = "NOT ON PAD"; break; }
+        if (c.arg == 0 && !ground) { ok = false; why = "IN FLIGHT"; break; }
         R.armed = c.arg != 0;
         postEvent(R.armed ? EV_ARMED : EV_DISARMED, SEV_INFO, 0, R.armed ? "ARMED" : "DISARMED");
         break;
@@ -291,8 +293,13 @@ static void serviceRcSwitches() {
     uint32_t now = millis();
     if (now - R.link.lastRcMs > 1000) return;
     if (RC_ARM_CHANNEL >= 1 && RC_ARM_CHANNEL <= 16) {
+        // Arms on the switch's off->on edge, and only after the switch has been
+        // seen OFF since boot: a switch left on can't arm the moment the link comes up.
+        static bool seenOff = false;
         bool on = R.link.rc[RC_ARM_CHANNEL - 1] > 1700;
-        if (on != s_rcArmPrev && R.fc.state() == FlightState::PAD) {
+        if (!on) seenOff = true;
+        bool allowed = on ? (seenOff && R.fc.state() == FlightState::PAD) : !R.fc.inFlight();
+        if (on != s_rcArmPrev && allowed && on != R.armed) {
             CommandMsg c{CMD_ARM, 0, on ? 1 : 0, 0};
             runCommand(c, "SWITCH");
         }

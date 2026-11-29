@@ -196,7 +196,10 @@ export const WIDGETS = {
         osdBtn.disabled = u === 'elrs';
         fill(armRow, api.fc.connected && [
           button('Arm', { small: true, variant: 'danger', onClick: async () => {
-            if (!(await confirmDialog({ title: 'Arm flight computer?', body: 'Pyro channels become live. Arming works over USB only, never over the radio.', confirm: 'Arm', danger: true, hold: 900 }))) return;
+            const body = api.fc.readOnly
+              ? 'Launch ready: recording starts, and a DJI air unit with auto-record starts recording. Disarm stops it.'
+              : 'Pyro channels become live. Arming works over USB only, never over the radio.';
+            if (!(await confirmDialog({ title: 'Arm flight computer?', body, confirm: 'Arm', danger: true, hold: 900 }))) return;
             const r = await api.fc.command('arm');
             toast(r.msg, r.ok ? 'warn' : 'error');
           } }),

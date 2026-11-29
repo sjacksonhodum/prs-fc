@@ -176,7 +176,10 @@ Stock layout (30×16 grid, DJI draws its own icons/units; `.` = video):
 ..............................
 .37.5551234.....-122.1234567..
 ```
-The air unit sees **ARMED** once the rocket is calibrated on the pad (for auto-record).
+The air unit sees **ARMED** while the FC is recording, and always in flight. Recording
+starts when you arm (web Arm button, `arm` in the console, or an arm switch: `RC_ARM_CHANNEL`)
+and stops on disarm and 30 s after landing. Turn on auto-record in the goggles and the O4
+records exactly that. The board no longer arms itself at power-up (`AUTO_ARM` in config.h).
 
 ## 5. Pre-flight checklist
 
