@@ -104,6 +104,8 @@ export function decodeCrsf(bytes) {
   const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   const kind = BY_TYPE[type];
   const s = [];
+  const minLen = { gps: 15, vario: 2, battery: 8, attitude: 6 }[kind] ?? 0;
+  if (payload.length < minLen) return { kind, type, crcOk: false, sensors: s };
   switch (kind) {
     case 'gps':
       s.push(['GPS', `${(dv.getInt32(0) / 1e7).toFixed(6)}, ${(dv.getInt32(4) / 1e7).toFixed(6)}`, '']);
@@ -122,10 +124,13 @@ export function decodeCrsf(bytes) {
       s.push(['Bat%', String(payload[7]), '%']);
       break;
     case 'baro': {
+      // 4 bytes (Betaflight: altitude + vertical speed) or 2 bytes (altitude
+      // only, as the Foxeer firmware sends it).
+      if (payload.length < 2) break;
       const raw = dv.getUint16(0);
       const alt = raw & 0x8000 ? raw & 0x7fff : (raw - 10000) / 10;
       s.push(['Alt', alt.toFixed(1), 'm']);
-      s.push(['VSpd', (dv.getInt16(2) / 100).toFixed(2), 'm/s']);
+      if (payload.length >= 4) s.push(['VSpd', (dv.getInt16(2) / 100).toFixed(2), 'm/s']);
       break;
     }
     case 'attitude': {

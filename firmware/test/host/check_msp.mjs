@@ -77,7 +77,9 @@ ok('STATUS: valid JSON with every field the UI reads');
 
 const dl = json('downlink');
 assert.ok(dl.crsf && dl.lora && dl.crsf.linkUp === true);
-ok('DOWNLINK');
+assert.deepEqual(Object.keys(dl.crsf.frames), ['baro']);
+assert.deepEqual(dl.crsf.frames.baro, { count: 42, rateHz: 1.5, ageMs: 120, hex: 'c8 04 09 27 15 00' });
+ok('DOWNLINK: per-frame stats with the last frame as hex');
 
 const ll = json('loglist');
 assert.equal(ll.logs.length, 1);

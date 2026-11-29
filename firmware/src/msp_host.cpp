@@ -290,7 +290,20 @@ void downlink(JsonOut& j) {
   j.key("crcErrors").vint(R.link.crcErrors);
   j.key("lastFrameAgeMs");
   if (R.link.lastFrameMs) j.vint(now - R.link.lastFrameMs); else j.vnull();
-  j.key("frames").open('{').close('}');
+  // What actually went out to the receiver, per frame type, with the last
+  // frame's bytes (the Link > Telemetry tab decodes them).
+  j.key("frames").open('{');
+  for (int i = 0; i < link::frameKinds(); i++) {
+    link::FrameInfo fi;
+    if (!link::frameStat(i, fi)) continue;
+    char hex[3 * 64 + 1];
+    size_t o = 0;
+    for (uint8_t k = 0; k < fi.len && o + 4 <= sizeof hex; k++) o += snprintf(hex + o, sizeof hex - o, k ? " %02x" : "%02x", fi.bytes[k]);
+    hex[o] = 0;
+    j.key(fi.name).open('{').key("count").vint(fi.count).key("rateHz").vnum(fi.rateHz, 2).key("ageMs").vint(fi.ageMs)
+        .key("hex").vstr(hex).close('}');
+  }
+  j.close('}');
   j.close('}');
   j.key("lora").open('{');
   j.key("enabled").vbool(false);

@@ -5,6 +5,7 @@ import { toast } from '../ui/toast.js';
 import { CRSF_FRAMES, RX_SENSORS, decodeCrsf, fromHex } from '../shared/crsf.js';
 import { LORA_FIELDS, loraPacketSize, loraAirtimeMs, decodeLora } from '../shared/lora.js';
 import { RF_MODES, FLAG } from '../shared/constants.js';
+import { decodeCustom, FLIGHT_STATES, CRSF_CUSTOM } from '../shared/prs3.js';
 
 const ago = (ms) => (ms == null ? '—' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 
@@ -127,9 +128,46 @@ export default {
       h('table', { class: 'table table-compact' }, pktBody),
       h('div', { style: { padding: '0 14px 12px' } }, lastPkt));
 
+    // ---------------------------------------------------------------- Foxeer firmware downlink
+    // The Foxeer firmware runs its own ELRS schedule (firmware/src/link.cpp):
+    // custom fast / status / event frames for the radio bridge plus standard
+    // GPS, battery, flight mode and baro frames for the handset's own screen.
+    const FOX_FRAMES = {
+      fast: ['Rocket fast', 'Altitude, speed, IMU, attitude, battery (rktlnk bridge)'],
+      status: ['Rocket status', 'GPS, maxima, link, health (rktlnk bridge)'],
+      event: ['Rocket event', 'Launch, apogee, ACKs ... sent 3x (rktlnk bridge)'],
+      gps: ['GPS', 'Standard CRSF: radio GPS / Sats / GSpd / Hdg / Alt sensors'],
+      battery: ['Battery', 'Standard CRSF: RxBt / Curr / Capa / Bat%'],
+      flightmode: ['Flight mode', 'Standard CRSF: FM sensor shows the flight state'],
+      baro: ['Baro altitude', 'Standard CRSF: Alt sensor'],
+      attitude: ['Attitude', 'Standard CRSF'],
+      vario: ['Vario', 'Standard CRSF'],
+    };
+    const foxBody = h('tbody');
+    const foxStats = h('span', { class: 'panel-sub' });
+    const foxPanel = panel('ELRS downlink', { cls: 'flush', sub: 'What the Foxeer firmware sent to the receiver', actions: foxStats },
+      h('table', { class: 'table table-compact' },
+        h('thead', h('tr', h('th', 'Frame'), h('th', { class: 'n' }, 'Rate'), h('th', { class: 'n' }, 'Sent'), h('th', { class: 'n' }, 'Last'), h('th', 'Last bytes'))), foxBody),
+      h('p', { class: 'small muted', style: { padding: '10px 14px' } },
+        'The byte budget (TELEMETRY_BYTES_PER_SEC in config.h, or "tlmrate N" in the CLI until reboot) must stay under what ELRS carries: about 150 B/s at 250 Hz with Telem Ratio 1:2. Frames only go out while the receiver is connected and powered.'));
+
+    // Decoded values from a Foxeer custom frame, as table rows.
+    function customRows(hex, age) {
+      const f = fromHex(hex);
+      if (f[2] !== CRSF_CUSTOM) return [];
+      const m = decodeCustom(f.subarray(3, f[1] + 1));
+      const src = 'Rocket frame (bridge)';
+      if (m?.type === 'fast') return [['State', FLIGHT_STATES[m.state] || '?'], ['Alt', `${m.alt.toFixed(1)} m`], ['VSpd', `${m.vel.toFixed(1)} m/s`], ['Tilt', `${m.tilt.toFixed(1)} °`], ['Vbat', `${m.vbat.toFixed(2)} V`]].map(([n, v]) => ({ name: n, value: v, src, age }));
+      if (m?.type === 'status') return [['GPS', `${m.lat.toFixed(6)}, ${m.lon.toFixed(6)}`], ['Sats', `${m.sats} (fix ${m.fixType})`], ['MaxAlt', `${m.maxAlt.toFixed(1)} m`], ['Pad', `${m.padDist} m @ ${m.padBearing}°`], ['Up LQ', `${m.lq} %`]].map(([n, v]) => ({ name: n, value: v, src, age }));
+      if (m?.type === 'event') return [{ name: 'Event', value: m.text, src, age }];
+      return [];
+    }
+
     root.append(h('div', { class: 'stack' },
       h('div', { class: 'cols-2' }, rcPanel, sensorsPanel),
-      h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, crsfPanel), h('div', { class: 'stack' }, loraPanel, loraLive))));
+      fc.readOnly
+        ? foxPanel
+        : h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, crsfPanel), h('div', { class: 'stack' }, loraPanel, loraLive))));
 
     // ---------------------------------------------------------------- live
     onTelemetry(ctx, 15, (t) => {
@@ -152,7 +190,24 @@ export default {
       }
       const t = fc.telemetry;
       const rows = [];
-      for (const [k, f] of Object.entries(d.crsf.frames)) {
+      if (fc.readOnly) {
+        const frames = Object.entries(d.crsf.frames);
+        fill(foxStats, `${d.crsf.mode?.toUpperCase() || 'CRSF'} · budget ${d.crsf.bytesPerSec ?? '?'} B/s · ${d.crsf.txFrames ?? 0} frames · receiver ${d.crsf.linkUp ? 'linked' : 'not linked'}`);
+        fill(foxBody, frames.length
+          ? frames.map(([k, f]) => h('tr', { style: { opacity: f.ageMs > 3000 ? 0.45 : 1 } },
+            h('td', {}, h('div', {}, FOX_FRAMES[k]?.[0] || k), h('div', { class: 'tiny muted' }, FOX_FRAMES[k]?.[1] || '')),
+            h('td', { class: 'n mono' }, f.rateHz ? `${f.rateHz.toFixed(1)} Hz` : '—'),
+            h('td', { class: 'n mono' }, f.count),
+            h('td', { class: 'n small muted' }, ago(f.ageMs)),
+            h('td', { class: 'mono tiny muted', title: f.hex, style: { maxWidth: '320px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, f.hex)))
+          : h('tr', h('td', { colspan: 5, class: 'muted small', style: { padding: '12px 14px' } }, 'Nothing sent yet. Is the ELRS receiver powered and wired to the receiver UART?')));
+        for (const [k, f] of frames) {
+          if (['fast', 'status', 'event'].includes(k)) { rows.push(...customRows(f.hex, f.ageMs)); continue; }
+          const dec = decodeCrsf(fromHex(f.hex));
+          for (const [name, value, unit] of dec.sensors) rows.push({ name, value: `${value}${unit ? ` ${unit}` : ''}`, src: FOX_FRAMES[k]?.[0] || k, age: f.ageMs, stale: f.ageMs > 3000 });
+        }
+      }
+      for (const [k, f] of fc.readOnly ? [] : Object.entries(d.crsf.frames)) {
         const el = frameEls[k];
         if (el) {
           text(el.rate, `${f.rateHz.toFixed(1)} Hz`);

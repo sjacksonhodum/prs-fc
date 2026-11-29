@@ -38,6 +38,26 @@ static const Slot GROUND_SCHED[] = {S_STATUS, S_GPS, S_FAST, S_MODE, S_BATT, S_S
 
 static size_t buildFrame(Slot s, crsf::FrameBuilder& b);
 
+// Per-frame-type downlink statistics for the configurator (DOWNLINK).
+// Index = Slot, plus one for event frames.
+constexpr int K_EVENT = 8, KINDS = 9;
+static const char* const KIND_NAME[KINDS] = {"fast", "status", "gps", "attitude", "battery", "flightmode", "vario", "baro", "event"};
+struct FrameStat {
+    uint32_t count = 0;
+    uint32_t times[8] = {0};
+    uint8_t ti = 0, len = 0;
+    uint8_t last[crsf::MAX_FRAME];
+};
+static FrameStat s_stat[KINDS];
+
+static void noteSent(int kind, const uint8_t* f, size_t n) {
+    FrameStat& st = s_stat[kind];
+    st.count++;
+    st.times[st.ti++ % 8] = millis();
+    st.len = (uint8_t)min(n, sizeof st.last);
+    memcpy(st.last, f, st.len);
+}
+
 namespace link {
 
 void begin() {
@@ -53,6 +73,23 @@ uint32_t rawRxBytes() { return s_rawRx; }
 void setRate(uint32_t bps) { s_bytesPerSec = bps; }
 uint32_t rate() { return (uint32_t)s_bytesPerSec; }
 uint32_t goodFrames() { return parser.goodFrames; }
+
+int frameKinds() { return KINDS; }
+bool frameStat(int i, FrameInfo& out) {
+    if (i < 0 || i >= KINDS || !s_stat[i].count) return false;
+    const FrameStat& st = s_stat[i];
+    uint32_t now = millis();
+    uint8_t n = st.count < 8 ? (uint8_t)st.count : 8;
+    uint32_t newest = st.times[(st.ti + 7) % 8], oldest = st.times[(st.ti + 8 - n) % 8];
+    out.name = KIND_NAME[i];
+    out.count = st.count;
+    out.ageMs = now - newest;
+    // rate over the last (up to) 8 sends; 0 once it has gone quiet
+    out.rateHz = (n >= 2 && newest != oldest && out.ageMs < 3000) ? (n - 1) * 1000.0f / (newest - oldest) : 0;
+    out.bytes = st.last;
+    out.len = st.len;
+    return true;
+}
 
 void queueEvent(const EventMsg& e) {
     int idx = -1;
@@ -141,6 +178,7 @@ void poll() {
         break;
     }
 
+    int kind = K_EVENT;
     if (n == 0) {
         bool flight = R.fc.inFlight();
         const Slot* sched = flight ? FLIGHT_SCHED : GROUND_SCHED;
@@ -150,12 +188,14 @@ void poll() {
         if (n == 0) { s_slot++; return; }
         if (s_budget < n || ser.availableForWrite() < (int)n) return;  // try again later
         s_slot++;
+        kind = s;
         // Sequence numbers count frames actually transmitted, so the ground
         // station's loss figure measures the radio link, not our scheduler.
         if (s == S_FAST) s_fastSeq++;
         else if (s == S_STATUS) s_statusSeq++;
     }
     ser.write(b.data(), n);
+    noteSent(kind, b.data(), n);
     s_budget -= n;
     R.link.txBytes += n;
     R.link.txFrames++;

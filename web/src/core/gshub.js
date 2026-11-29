@@ -153,7 +153,13 @@ class GroundHub extends Emitter {
   }
 
   #fromCrsf(frame) {
-    const f = crsfToFields(frame);
+    let f;
+    try {
+      f = crsfToFields(frame);
+    } catch {
+      this.links.elrs.errors++;          // a frame we can't decode must never drop the link
+      return;
+    }
     if (!f) return;
     if (f.event) return this.#elrsEvent(f.event);
     this.#ingest('elrs', f, f.rssi != null ? { rssi: f.rssi } : {});
