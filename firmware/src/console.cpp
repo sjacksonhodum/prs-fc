@@ -110,8 +110,9 @@ static void help() {
         "Commands:\r\n"
         "  status            full system status\r\n"
         "  version           firmware version and board\r\n"
+        "  osd               DJI / HD air unit link diagnostics\r\n"
         "  probe             IMU SPI diagnostic (chip ID registers)\r\n"
-        "  pins              check the receiver UART pins are really on USART1\r\n"
+        "  pins              check the receiver and OSD UART pins are on their UARTs\r\n"
         "  tlmrate N         telemetry budget in bytes/s until reboot (default from config.h)\r\n"
         "  linkbaud N        change the receiver UART baud until reboot (420000 CRSF / 460800 Airport)\r\n"
         "  dump              print the flight log as CSV (use ground/download_log.py)\r\n"
@@ -140,6 +141,7 @@ static void exec(char* l) {
     CommandMsg c{0, 0, 0, 0};
     if (!strcmp(l, "help") || !strcmp(l, "?")) help();
     else if (!strcmp(l, "status") || !strcmp(l, "s")) printStatus();
+    else if (!strcmp(l, "osd")) osd::report(OUT);
     else if (!strcmp(l, "version")) OUT.printf("PRS-FC / ProjectRocketship-3 fw %u, Foxeer H743 (STM32H743), built %s %s\r\n", logrec::FW_VERSION, __DATE__, __TIME__);
     else if (!strcmp(l, "dump")) {
         if (s_remote) OUT.print("dump prints CSV straight to USB; use the Logs tab (or tools/ground/download_log.py) instead\r\n");
@@ -152,25 +154,32 @@ static void exec(char* l) {
         else OUT.printf("telemetry budget is %lu B/s. usage: tlmrate 50..5000\r\n", (unsigned long)link::rate());
     }
     else if (!strcmp(l, "pins")) {
-        // Actual hardware configuration of the receiver UART pins.
+        // Actual hardware configuration of the receiver and OSD UART pins
+        // (all of USART1/2/3 and UART7 sit on AF7 on the H743).
         const char* modes[] = {"INPUT", "OUTPUT", "ALT-FUNC", "ANALOG"};
-        struct { GPIO_TypeDef* port; char name; int tx, rx; } map;
-        switch (RX_UART) {
-            case 7: map = {GPIOE, 'E', 8, 7}; break;
-            case 3: map = {GPIOB, 'B', 10, 11}; break;
-            case 2: map = {GPIOA, 'A', 2, 3}; break;
-            default: map = {GPIOA, 'A', 9, 10}; break;
-        }
+        struct PinMapUart { GPIO_TypeDef* port; char name; int tx, rx; };
+        auto mapFor = [](int uart) -> PinMapUart {
+            switch (uart) {
+                case 7: return {GPIOE, 'E', 8, 7};
+                case 3: return {GPIOB, 'B', 10, 11};
+                case 2: return {GPIOA, 'A', 2, 3};
+                default: return {GPIOA, 'A', 9, 10};
+            }
+        };
+        auto check = [&](const char* who, int uart) {
+            PinMapUart m = mapFor(uart);
+            int pins[2] = {m.tx, m.rx};
+            for (int i = 0; i < 2; i++) {
+                int pin = pins[i];
+                uint32_t mode = (m.port->MODER >> (pin * 2)) & 3;
+                uint32_t af = (m.port->AFR[pin >> 3] >> ((pin & 7) * 4)) & 0xF;
+                OUT.printf("P%c%d (%s %s): mode %s  AF%lu  %s\r\n", m.name, pin, i == 0 ? "TX ->" : "RX <-", who,
+                           modes[mode], (unsigned long)af, (mode == 2 && af == 7) ? "OK" : "WRONG - not on the UART!");
+            }
+        };
         OUT.printf("receiver on %s,  OSD on %s\r\n", CRSF_PAD_NAMES, OSD_PAD_NAMES);
-        int pins[2] = {map.tx, map.rx};
-        for (int i = 0; i < 2; i++) {
-            int pin = pins[i];
-            uint32_t mode = (map.port->MODER >> (pin * 2)) & 3;
-            uint32_t af = (map.port->AFR[pin >> 3] >> ((pin & 7) * 4)) & 0xF;
-            OUT.printf("P%c%d (%s): mode %s  AF%lu  %s\r\n", map.name, pin,
-                          i == 0 ? "TX -> receiver" : "RX <- receiver", modes[mode], (unsigned long)af,
-                          (mode == 2 && af == 7) ? "OK" : "WRONG - not on the UART!");
-        }
+        check("receiver", RX_UART);
+        check("air unit", OSD_UART);
     }
     else if (!strcmp(l, "linkbaud")) {
         long b = atol(arg);

@@ -21,6 +21,11 @@ static bool s_needClear = true;
 static bool s_needDraw = false;
 static uint32_t s_lastRenderMs = 0, s_lastFullMs = 0, s_lastHbMs = 0;
 static uint32_t s_lastReqMs = 0;
+// diagnostics (console "osd")
+static uint32_t s_rxBytes = 0, s_txFrames = 0, s_txDropped = 0;
+static uint32_t s_reqCount[256];
+static uint8_t s_lastCmds[8];
+static uint8_t s_lastCmdN = 0;
 static uint8_t s_out[300];       // big enough for MSP_OSD_CONFIG (~140 B)
 
 static bool room(size_t n) { return ser.availableForWrite() >= (int)n; }
@@ -28,7 +33,8 @@ static bool room(size_t n) { return ser.availableForWrite() >= (int)n; }
 static void reply(uint8_t cmd, const uint8_t* p, size_t len) {
     if (len > 255) return;
     size_t n = msp::encode('>', cmd, p, len, s_out, sizeof s_out);
-    if (n && room(n)) ser.write(s_out, n);
+    if (n && room(n)) { ser.write(s_out, n); s_txFrames++; }
+    else s_txDropped++;
 }
 
 static void fillOsdData(OsdData& d) {
@@ -243,8 +249,11 @@ void poll() {
     uint32_t now = millis();
     int budget = 256;
     while (ser.available() && budget--) {
+        s_rxBytes++;
         if (parser.feed(ser.read())) {
             s_lastReqMs = now;
+            s_reqCount[parser.cmd()]++;
+            s_lastCmds[s_lastCmdN++ % 8] = parser.cmd();
             handleRequest(parser.cmd(), parser.payload(), parser.size());
         }
     }
@@ -274,5 +283,22 @@ void poll() {
 }
 
 bool linked() { return s_lastReqMs && millis() - s_lastReqMs < 2000; }
+
+void report(Print& out) {
+    uint32_t now = millis();
+    out.printf("OSD on %s at %lu baud, mode %s, canvas %dx%d\r\n", OSD_PAD_NAMES, (unsigned long)OSD_BAUD,
+               OSD_DJI_HD ? "HD canvas (O3/O4/WTFOS)" : "stock Vista legacy", canvas.cols(), canvas.rows());
+    out.printf("air unit -> FC: %lu bytes, %lu good MSP requests, %lu bad\r\n", (unsigned long)s_rxBytes,
+               (unsigned long)parser.good, (unsigned long)parser.bad);
+    if (s_lastReqMs) out.printf("last request %lu ms ago, linked=%d\r\n", (unsigned long)(now - s_lastReqMs), linked());
+    else out.print("no request ever received: check air unit TX -> FC R pad, ground, power, OSD_UART\r\n");
+    out.print("requests seen (cmd x count):");
+    for (int c = 0; c < 256; c++) if (s_reqCount[c]) out.printf(" %d x%lu", c, (unsigned long)s_reqCount[c]);
+    out.print("\r\nrecent:");
+    for (uint8_t i = 0; i < 8 && i < s_lastCmdN; i++) out.printf(" %u", s_lastCmds[(s_lastCmdN - 1 - i) % 8]);
+    out.printf("\r\nFC -> air unit: %lu replies, %lu dropped (UART buffer full)\r\n", (unsigned long)s_txFrames,
+               (unsigned long)s_txDropped);
+    if (s_rxBytes && !parser.good) out.print("bytes arrive but never parse: wrong baud, or the air unit's RX/TX swapped\r\n");
+}
 
 }  // namespace osd

@@ -1,4 +1,4 @@
-// DJI O4 / O3 / Vista / Walksnail / HDZero OSD over MSP on UART7.
+// DJI O4 / O3 / Vista / Walksnail / HDZero OSD over MSP on OSD_UART (default T2/R2).
 //  * MSP DisplayPort (canvas) for units that support it (O3/O4, WTFOS Vista,
 //    Walksnail, HDZero): full custom rocket OSD.
 //  * Legacy MSP replies (status/GPS/altitude/battery/name) so a STOCK Caddx
@@ -10,4 +10,5 @@ namespace osd {
 void begin();
 void poll();
 bool linked();          // air unit has polled us recently
+void report(Print& out);   // console "osd": link diagnostics
 }
