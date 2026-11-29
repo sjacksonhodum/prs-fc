@@ -110,7 +110,7 @@ static void help() {
         "Commands:\r\n"
         "  status            full system status\r\n"
         "  version           firmware version and board\r\n"
-        "  osd               DJI / HD air unit link diagnostics\r\n"
+        "  osd [options on|off|res N]  air unit link diagnostics / DisplayPort tweaks\r\n"
         "  probe             IMU SPI diagnostic (chip ID registers)\r\n"
         "  pins              check the receiver and OSD UART pins are on their UARTs\r\n"
         "  tlmrate N         telemetry budget in bytes/s until reboot (default from config.h)\r\n"
@@ -141,7 +141,7 @@ static void exec(char* l) {
     CommandMsg c{0, 0, 0, 0};
     if (!strcmp(l, "help") || !strcmp(l, "?")) help();
     else if (!strcmp(l, "status") || !strcmp(l, "s")) printStatus();
-    else if (!strcmp(l, "osd")) osd::report(OUT);
+    else if (!strcmp(l, "osd")) osd::command(arg, OUT);
     else if (!strcmp(l, "version")) OUT.printf("PRS-FC / ProjectRocketship-3 fw %u, Foxeer H743 (STM32H743), built %s %s\r\n", logrec::FW_VERSION, __DATE__, __TIME__);
     else if (!strcmp(l, "dump")) {
         if (s_remote) OUT.print("dump prints CSV straight to USB; use the Logs tab (or tools/ground/download_log.py) instead\r\n");

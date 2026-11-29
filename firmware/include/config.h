@@ -64,8 +64,10 @@
 // 0 = stock Caddx Vista / DJI Air Unit (no WTFOS): the goggles draw their own
 //     widgets fed by the legacy MSP replies.
 #define OSD_DJI_HD         1
-#define OSD_SEND_OPTIONS   0        // 1 = send MSP_DP_OPTIONS (some WTFOS builds)
-#define OSD_DP_RESOLUTION  0        // value used if OSD_SEND_OPTIONS=1
+// 1 = send MSP_DP_OPTIONS (font, resolution) before each screen, as ArduPilot
+// does for DJI O3 / O4 (its OSD_TYPE 5, TXT_RES 3). The resolution code comes
+// from the canvas: 30x16 = 0, 50x18 = 1, 60x22 = 2, 53x20 = 3 (DJI HD).
+#define OSD_SEND_OPTIONS   1
 
 // Report "ARMED" to the air unit while the FC is recording, and always in
 // flight. DJI O3 / O4 start recording on arm and stop on disarm when

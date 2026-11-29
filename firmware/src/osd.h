@@ -11,4 +11,5 @@ void begin();
 void poll();
 bool linked();          // air unit has polled us recently
 void report(Print& out);   // console "osd": link diagnostics
+void command(const char* arg, Print& out);   // console "osd ...": diagnostics + runtime tweaks
 }

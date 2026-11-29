@@ -28,6 +28,18 @@ static uint8_t s_lastCmds[8];
 static uint8_t s_lastCmdN = 0;
 static uint8_t s_out[300];       // big enough for MSP_OSD_CONFIG (~140 B)
 
+// MSP_DP_OPTIONS resolution code for the canvas (ArduPilot AP_OSD_MSP_DisplayPort).
+static bool s_sendOptions = OSD_SEND_OPTIONS;   // console "osd options on|off"
+static int s_resOverride = -1;                  // console "osd res N", -1 = from canvas
+
+static uint8_t dpResolution() {
+    if (s_resOverride >= 0) return (uint8_t)s_resOverride;
+    if (canvas.cols() == 53 && canvas.rows() == 20) return 3;   // DJI O3 / O4 HD
+    if (canvas.cols() == 60 && canvas.rows() == 22) return 2;   // WTFOS HD
+    if (canvas.cols() == 50 && canvas.rows() == 18) return 1;
+    return 0;                                                   // 30 x 16 SD
+}
+
 static bool room(size_t n) { return ser.availableForWrite() >= (int)n; }
 
 static void reply(uint8_t cmd, const uint8_t* p, size_t len) {
@@ -203,9 +215,14 @@ static bool rowBlank(int r) {
 
 // Push as much of the pending screen update as the UART buffer allows.
 static void pump() {
+    // Screen transaction, ArduPilot order: options, clear, rows, heartbeat, draw.
+    // The air unit shows nothing new until draw, so clear + rewrite doesn't flicker.
     if (s_needClear) {
+        uint8_t opt[16];
+        size_t no = s_sendOptions ? msp::dpOptions(0, dpResolution(), opt, sizeof opt) : 0;
         size_t n = msp::dpClear(s_out, sizeof s_out);
-        if (!room(n)) return;
+        if (!room(n + no)) return;
+        if (no) ser.write(opt, no);
         ser.write(s_out, n);
         s_needClear = false;
         // After a clear, every non-blank row must be rewritten.
@@ -230,8 +247,11 @@ static void pump() {
         s_needDraw = true;
     }
     if (s_needDraw) {
+        uint8_t hb[16];
+        size_t nh = msp::dpHeartbeat(hb, sizeof hb);
         size_t n = msp::dpDraw(s_out, sizeof s_out);
-        if (!room(n)) return;
+        if (!room(n + nh)) return;
+        ser.write(hb, nh);                 // "grab", then draw
         ser.write(s_out, n);
         s_needDraw = false;
     }
@@ -262,8 +282,8 @@ void poll() {
         size_t n = msp::dpHeartbeat(s_out, sizeof s_out);
         if (room(n)) {
             ser.write(s_out, n);
-            if (OSD_SEND_OPTIONS) {
-                n = msp::dpOptions(0, OSD_DP_RESOLUTION, s_out, sizeof s_out);
+            if (s_sendOptions) {
+                n = msp::dpOptions(0, dpResolution(), s_out, sizeof s_out);
                 if (room(n)) ser.write(s_out, n);
             }
             s_lastHbMs = now;
@@ -276,7 +296,7 @@ void poll() {
         // after us, or a byte was lost).
         if (now - s_lastFullMs > 2000) {
             s_lastFullMs = now;
-            for (int r = 0; r < canvas.rows(); r++) s_rowDirty[r] = true;   // rewrite, no flicker
+            s_needClear = true;            // options + clear + every row + draw: resyncs an air unit that booted late
         }
     }
     pump();
@@ -284,10 +304,26 @@ void poll() {
 
 bool linked() { return s_lastReqMs && millis() - s_lastReqMs < 2000; }
 
+void command(const char* arg, Print& out) {
+    if (!strncmp(arg, "options ", 8)) {
+        s_sendOptions = !strcmp(arg + 8, "on");
+        s_needClear = true;
+    } else if (!strncmp(arg, "res ", 4)) {
+        s_resOverride = constrain(atoi(arg + 4), -1, 3);
+        s_needClear = true;
+    } else if (*arg) {
+        out.print("usage: osd | osd options on|off | osd res 0..3 (-1 = auto)\r\n");
+        return;
+    }
+    report(out);
+}
+
 void report(Print& out) {
     uint32_t now = millis();
     out.printf("OSD on %s at %lu baud, mode %s, canvas %dx%d\r\n", OSD_PAD_NAMES, (unsigned long)OSD_BAUD,
                OSD_DJI_HD ? "HD canvas (O3/O4/WTFOS)" : "stock Vista legacy", canvas.cols(), canvas.rows());
+    out.printf("DP options %s, resolution code %u (until reboot: osd options on|off, osd res N)\r\n",
+               s_sendOptions ? "on" : "off", dpResolution());
     out.printf("air unit -> FC: %lu bytes, %lu good MSP requests, %lu bad\r\n", (unsigned long)s_rxBytes,
                (unsigned long)parser.good, (unsigned long)parser.bad);
     if (s_lastReqMs) out.printf("last request %lu ms ago, linked=%d\r\n", (unsigned long)(now - s_lastReqMs), linked());
