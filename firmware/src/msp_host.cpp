@@ -565,7 +565,10 @@ void poll() {
   if (!active()) { s_streamHz = 0; return; }   // configurator went away
   if (now - s_lastStreamMs < 1000u / s_streamHz) return;
   s_lastStreamMs = now;
-  if (Serial.availableForWrite() < (int)TELEMETRY_SIZE + 9) return;   // host not draining
+  // Skip a frame only if the host isn't draining the USB queue. Don't ask for
+  // room for the whole frame: the queue can be smaller than one (write()
+  // then streams it out in pieces as the host reads).
+  if (Serial.availableForWrite() < 64) return;
   uint8_t t[TELEMETRY_SIZE];
   buildTelemetry(t);
   reply(TELEMETRY, t, sizeof t);

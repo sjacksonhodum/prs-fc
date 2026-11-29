@@ -128,7 +128,8 @@ export function lintConfig(c) {
       if (a.type === 'osd_profile' && !(Number(a.params.profile) < c.osd.profiles.length)) add('error', 'programmer', `trig-osd-${t.id}`, `Trigger "${t.name}" uses a missing OSD profile`);
       if (a.type === 'buzzer' && !c.beeper.enabled && t.enabled) add('warn', 'programmer', `trig-beep-${t.id}`, `Trigger "${t.name}" uses the beeper, which is disabled`);
       if (a.type === 'gpio' && !c.io.outputs.some((o) => o.enabled && o.id === Number(a.params.output))) add('error', 'programmer', `trig-gpio-${t.id}`, `Program "${t.name}" uses a missing or disabled output`);
-      if (a.type === 'led' && (!c.leds.enabled || (a.params.target !== 'all' && Number(a.params.target) > c.leds.count))) add('warn', 'programmer', `trig-led-${t.id}`, `Program "${t.name}" drives LEDs that are disabled or out of range`);
+      // Built-in LED programs just idle while the strip is off; only your own programs are flagged.
+      if (a.type === 'led' && ((!c.leds.enabled && !t.builtin) || (c.leds.enabled && a.params.target !== 'all' && Number(a.params.target) > c.leds.count))) add('warn', 'programmer', `trig-led-${t.id}`, `Program "${t.name}" drives LEDs that are disabled or out of range`);
       if (a.type === 'dvr' && !dv.enabled && !t.builtin) add('info', 'programmer', `trig-dvr-${t.id}`, `Program "${t.name}" controls the DVR, which is disabled`);
       if (!TRIGGER_ACTIONS.some((x) => x.id === a.type)) add('error', 'programmer', `trig-unk-${t.id}`, `Trigger "${t.name}" has an unknown action`);
     }

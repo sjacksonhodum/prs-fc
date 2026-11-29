@@ -67,7 +67,7 @@ uint8_t prsDefaultPrograms(Program* p, uint8_t max) {
   add(Ev::Arm, {{Act::SystemWake}, {Act::RailAll, 2}, {Act::Vtx, 1}});   // vtx 1 = run
   add(Ev::Boot, {{Act::Vtx, 0}});                                       // vtx 0 = pit
   if (Program* g = add(Ev::VbatBelow, {{Act::SystemIdle}, {Act::GpsRate, 1}, {Act::Led, 0, (int32_t)LedEffect::Blink, 0, AMBER}}, 3000, true,
-                       (1u << PH_SAFE) | (1u << PH_PAD) | (1u << PH_LANDED))) g->ep[0] = 69;  // 6.9 V
+                       (1u << PH_SAFE) | (1u << PH_PAD) | (1u << PH_LANDED))) g->ep[0] = 138;  // 13.8 V = 4S x 3.45 V (CELL_LOW_V)
   // Recovery
   add(Ev::Landed, {{Act::Vtx, 0}, {Act::Rail, 4, 2}, {Act::Buzzer, 1}}, 20000, true);
   // Beeper
