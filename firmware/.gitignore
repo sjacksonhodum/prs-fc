@@ -1,2 +1,8 @@
 .pio/
 .vscode/
+test/host/test_core
+test/host/proto_tool
+test/host/msp_host_test
+tools/ground/flights/
+__pycache__/
+backups/

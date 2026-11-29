@@ -1,41 +1,61 @@
-# Bringing the real firmware in
+# Foxeer H743 firmware ↔ configurator
 
-The configurator only knows the protocol in `PROTOCOL.md`. The simulator (`web/src/sim/fc-sim.js`) is a working reference for every behaviour the firmware needs. Read it side by side with the existing ELRS / Foxeer FC code.
+`firmware/` is the ProjectRocketship-3 flight computer for the Foxeer H743, with the PRS-FC I/O core and an MSP v2 bridge (`firmware/src/msp_host.cpp`) added. The configurator only knows `PROTOCOL.md`. This page lists what the bridge maps and what is still missing. The simulator (`web/src/sim/fc-sim.js`) remains the reference for behaviour the firmware doesn't have yet.
 
-## 1. Board targets
+## 1. Board
 
-Replace the placeholder entries in `web/src/shared/constants.js` → `BOARD_TARGETS` with values from the real target files:
+`BOARD_TARGETS` in `web/src/shared/constants.js` has one entry, `FOXEER_H743`:
+- sensors and UARTs from `firmware/include/board.h`
+- motor/timer pads read out of the board's own Betaflight 4.5.3 config: M1 PB4, M2 PB5, M3 PB0, M4 PB1, M5 PD12, M6 PD13, M7 PC8, M8 PC9, LED PA8
 
-- MCU, UART list and default UART functions
-- IMU / baro / OSD chip and bus, flash chip and size
-- `pins`: the GPIOs that can drive power rails (pads you actually wired)
+`firmware/include/prs_pins.h` mirrors the pads and lists the pins the I/O core may never touch.
 
-Fixed boards lock the sensor fields in the UI; custom boards leave them editable.
+Configs saved for boards that no longer exist (F722, custom) load with the Foxeer board and UART layout (`mergeConfig` in `web/src/shared/defaults.js`).
 
-## 2. Firmware checklist, mapped to sim code
+## 2. What the bridge does
 
-| Feature | Sim reference | Notes |
+| Configurator | Firmware source | Notes |
 |---|---|---|
-| MSP v2 parser and reply | `#handle` | reuse the existing MSP code if the old project has one |
-| Config as JSON sections | `CONFIG_GET/SET/SAVE` | ArduinoJson or a small schema'd serializer. Persist to flash |
-| Telemetry stream | `#telemetry`, `tick` | pack per `TELEMETRY_FIELDS` order exactly |
-| Altitude estimate | `#sensors` (complementary filter) | baro + vertical accel, Kp 3, Ki 4 |
-| Phase detection | `#phaseTick` | launch accel + hold, burnout, apogee after lockout, landed |
-| Pyro | `#schedulePyro`, `#pyroTick`, `#firePyro` | lockouts: armed, min altitude, tilt. Continuity read on ADC |
-| Power rails | `setRail`, `setSystemIdle` | on / idle / off. Idle = off, PWM duty, or standby pin |
-| Recording and timeout | `startRecording`, `#recordingTick` | rail, GPIO pulse or RunCam protocol |
-| Triggers | `emit`, `#evaluateTriggers`, `#levelTriggers`, `#runAction` | edge-detected level events, `once` resets on arm |
-| Blackbox | `startLog`, `#logTick`, `stopLog` | pre-trigger ring, per-phase rate, format in `logformat.js` |
-| Pre-arm checks | `armingBlockers` | strings are shown verbatim in the UI |
-| CLI | `cli` | `diff` output must round-trip through `set` |
-| Reboot to DFU | `REBOOT` mode 1 | jump to the system bootloader (0x1FF00000 on F7, 0x1FF09800 on H7) |
+| FC_INFO | `CRAFT_NAME`, `FW_VERSION`, UID | `board: FOXEER_H743`, `configWritable: false` |
+| TELEMETRY (220 B) | `Rocket R`, `FlightComputer` | Attitude from the AHRS, acc in calibrated g, GPS, battery, ELRS link stats and RC channels, log usage, maxima, loop rate, I/O bits. Rails, pyro and servos are zero |
+| Phase | `FlightState` | BOOT/CALIB → SAFE, PAD, BOOST, COAST, DESCENT → DROGUE, LANDED |
+| STATUS | arming blockers from sensor health and state; pad position as `home` | |
+| CONFIG_GET | `config.h` values: board, ports, receiver, flight, power, gps, blackbox, telemetry, osd, leds | The web UI fills every other field from its Foxeer defaults |
+| CONFIG_SET / SAVE / DEFAULTS | refused | "edit firmware/include/config.h and reflash". The UI shows a notice on every tab |
+| COMMAND | `runCommand()` (same as the console and the radio) | arm, disarm, zero_baro, log, buzzer/findme, calibrate_acc, sim_flight, ping; record, gpio, dvr, led → I/O core. Anything else: `{ok:false}` with a reason |
+| EVENT | `postEvent()` | Pushed while the configurator is connected (text console output pauses) |
+| LOG_LIST / READ / ERASE | `flashlog` | One log, `FLASH`, in the raw 64-byte record format. `web/src/shared/prs3.js` converts it to PRSLOG1 for plotting. Erase = whole flash, pad/landed only |
+| CLI | `console::execLine` | Every console command except `dump` |
+| REBOOT | `sys::reboot` / `sys::rebootToDfu` | Refused in flight |
+| DOWNLINK | link counters | No per-frame hex yet |
+| GPS_SV, OSD_FONT_WRITE, SIM | empty / refused | No satellite list from the GPS driver; no analog OSD chip; the simulator protocol is sim-only |
 
-## 3. Things worth deciding early
+Tests: `make -C firmware/test/host msp` compiles the real `msp_host.cpp` on the PC with stubbed drivers and checks every reply with the configurator's parsers. On hardware: `cd web && npm run conformance -- --port /dev/tty.usbmodem*`.
 
-- **High-g accelerometer.** The boost on a G80 already reaches 10 g. H-class and up can saturate a ±16 g IMU, and launch/burnout detection then degrades. The UI supports an ADXL375 or H3LIS331 on a second bus.
-- **Pyro hardware.** It needs a separate arming switch in series with the FC arming, plus continuity sense on each channel.
-- **SmartAudio.** `rocket-vtx-controller` (in `~/Documents/PlatformIO/Projects`) already has working SmartAudio v2 framing that can be dropped in for the `vtx` actions.
+## 3. ELRS link
 
-## 4. Testing against the UI
+The firmware's link is unchanged. The web side now speaks it:
+- `web/src/shared/prs3.js` decodes the custom `0x80` frames (fast, status, event) and builds the `MSP_WRITE` command frame
+- `web/src/shared/groundlink.js` feeds these frames into the Ground station
+- `web/src/core/gshub.js` sends commands over ELRS when that's the only uplink, and matches the firmware's CMD ACK / REFUSED events to the command log
 
-Run `npm run dev`, connect the board, and work through the tabs. A missing or wrongly sized telemetry field shows up immediately as garbage values. Compare against the simulator, which is known-good.
+The radio side is `radio/` (the EdgeTX bridge). `web/test/prs3.test.js` uses byte vectors from the C++ encoder.
+
+## 4. Not in the firmware yet
+
+| Feature | Simulator reference | Notes |
+|---|---|---|
+| Writable config | `CONFIG_GET/SET/SAVE` | JSON → `config.h` equivalents in flash. Then most tabs become editable |
+| Pyro | `#schedulePyro`, `#pyroTick`, `#firePyro` | Needs hardware: separate arming switch in series, continuity sense on each channel |
+| Switched power rails, system idle | `setRail`, `setSystemIdle` | The default programs reference rails; on this firmware the actions do nothing |
+| Servos | `#servoTick` | Motor pads have timers (PWM-capable) |
+| VTX control | `vtx` actions | `rocket-vtx-controller` has SmartAudio v2 framing to drop in |
+| OSD profiles / layouts from the UI | `osd` section | The firmware's DisplayPort layout is fixed in `lib/RocketCore/src/osd_layout.cpp` |
+| Recording timeout, RunCam protocol | `#recordingTick` | Recording is the I/O core's flag + DVR trigger |
+| GPS satellite list | `GPS_SV` | Parse UBX NAV-SAT |
+| NeoPixels with ELRS | `leds.js` | Needs a DMA/timer driver instead of bit-banging (or a UART FIFO) before it can be enabled |
+
+## 5. Worth deciding early
+
+- **High-g accelerometer.** The on-board IMU is ±16 g. When it clips, the firmware flags `ACCEL CLIPPED` and leans on the baro. H-class motors and up need an ADXL375 or H3LIS331 on a second bus.
+- **Pyro hardware**, as above, before any pyro code.

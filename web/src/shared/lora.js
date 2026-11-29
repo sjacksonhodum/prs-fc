@@ -95,18 +95,23 @@ export function loraAirtimeMs({ sf, bwKHz, cr }, payloadBytes) {
 // Deliberately limited: nothing here can arm the FC or fire pyro. `key` is a
 // per-craft byte so a second rocket on the same frequency ignores you; it is
 // not security. The FC answers in its next telemetry packet (ack = seq).
+// `elrs`: the same command over the ELRS uplink to the Foxeer firmware
+// (web/src/shared/prs3.js COMMANDS). `lora: false`: ELRS / USB only.
 export const GS_COMMANDS = [
   { id: 1, key: 'rec_start', label: 'Start recording', action: { cmd: 'record', state: 'start' } },
   { id: 2, key: 'rec_stop', label: 'Stop recording', action: { cmd: 'record', state: 'stop' } },
-  { id: 3, key: 'beacon_on', label: 'Locator beeper on', action: { cmd: 'buzzer', pattern: 'beacon' } },
-  { id: 4, key: 'beacon_off', label: 'Locator beeper off', action: { cmd: 'buzzer', pattern: 'off' } },
+  { id: 3, key: 'beacon_on', label: 'Locator beeper on', action: { cmd: 'buzzer', pattern: 'beacon' }, elrs: { cmd: 5, arg: 1 } },
+  { id: 4, key: 'beacon_off', label: 'Locator beeper off', action: { cmd: 'buzzer', pattern: 'off' }, elrs: { cmd: 5, arg: 0 } },
   { id: 5, key: 'vtx_pit', label: 'VTX pit mode', action: { cmd: 'vtx', mode: 'pit' } },
   { id: 6, key: 'vtx_run', label: 'VTX run', action: { cmd: 'vtx', mode: 'run' } },
   { id: 7, key: 'idle', label: 'System idle', action: { cmd: 'system_idle' } },
   { id: 8, key: 'wake', label: 'Wake system', action: { cmd: 'system_wake' } },
   { id: 9, key: 'osd', label: 'OSD profile', arg: true, action: { cmd: 'osd_profile' } },
   { id: 10, key: 'leds_strobe', label: 'LEDs strobe (find it)', action: { cmd: 'led', target: 'all', effect: 'strobe', color: '#ffffff' } },
-  { id: 11, key: 'ping', label: 'Ping', action: null },
+  { id: 11, key: 'ping', label: 'Ping', action: null, elrs: { cmd: 1, arg: 0 } },
+  { id: 12, key: 'zero_alt', label: 'Zero altitude', action: { cmd: 'zero_baro' }, elrs: { cmd: 2, arg: 0 }, lora: false },
+  { id: 13, key: 'log_start', label: 'Force logging on', action: { cmd: 'log', state: 'start' }, elrs: { cmd: 3, arg: 0 }, lora: false },
+  { id: 14, key: 'log_stop', label: 'Force logging off', action: { cmd: 'log', state: 'stop' }, elrs: { cmd: 4, arg: 0 }, lora: false },
 ];
 
 export function encodeCommand(cmdId, arg = 0, seq = 0, key = 0) {

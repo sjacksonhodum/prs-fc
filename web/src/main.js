@@ -120,6 +120,7 @@ function mount(id) {
     const bar = issueBar(tab.issueTabs || tab.id, ctx);
     const head = page.querySelector('.page-h');
     head ? head.after(bar) : page.prepend(bar);
+    if (fc.readOnly && !tab.offline) bar.after(readOnlyNotice());
   } catch (e) {
     console.error(e);
     page.append(h('div', { class: 'notice notice-err' }, `This tab failed to load: ${e.message}`));
@@ -130,6 +131,14 @@ function mount(id) {
 
 window.addEventListener('hashchange', () => mount(location.hash.replace('#/', '')));
 
+// The Foxeer H743 firmware keeps its settings in firmware/include/config.h.
+function readOnlyNotice() {
+  return h('div', { class: 'notice', style: { marginBottom: '12px' } }, icon('warn'),
+    h('span', h('b', `${fc.info?.boardLabel || 'Foxeer H743'} firmware: `),
+      'settings are compiled in (firmware/include/config.h), so changes made here are not saved to the board. ',
+      'Live data, commands, logs and the CLI work. Pyro channels, power rails, servos and VTX control are not implemented in this firmware yet.'));
+}
+
 // ---------------------------------------------------------------- welcome
 function welcome(tab) {
   const supported = SerialTransport.supported();
@@ -138,7 +147,7 @@ function welcome(tab) {
       h('span', 'This browser does not support Web Serial. Use Chrome, Edge or Opera on desktop to connect to hardware. The simulator works in any browser.')),
     h('h1', 'Connect your flight computer'),
     h('p', { class: 'welcome-lede' },
-      'PRS-FC is a flight computer for rockets: flight-phase detection, dual-deploy pyro, switched power rails, camera control and a blackbox, configured entirely from this page. Plug the board in over USB, or open the simulator to explore every tab with a live virtual rocket.'),
+      'PRS-FC turns a Foxeer H743 into a rocket flight computer: flight-phase detection, dual-deploy pyro, switched power rails, camera control and a blackbox, configured entirely from this page. Plug the board in over USB, or open the simulator to explore every tab with a live virtual rocket.'),
     h('div', { class: 'welcome-actions' },
       button('Connect over USB', { variant: 'primary', icon: 'usb', onClick: () => connectSerial(tab.id), disabled: !supported }),
       button('Open simulator', { icon: 'rocket', onClick: () => connectSim(tab.id) })),

@@ -11,7 +11,7 @@ import { FcClient } from '../src/core/fc.js';
 import { CMD, API_VERSION, SENSOR } from '../src/shared/constants.js';
 import { TELEMETRY_SIZE } from '../src/shared/telemetry.js';
 import { CONFIG_SECTIONS } from '../src/shared/defaults.js';
-import { parseLog } from '../src/shared/logformat.js';
+import { parseAnyLog } from '../src/shared/prs3.js';
 import { encodeText } from '../src/shared/msp.js';
 
 const args = process.argv.slice(2);
@@ -129,6 +129,16 @@ await check('Config has every section', async () => {
 });
 
 await check('CONFIG_SET round-trip (not saved)', async () => {
+  if (fc.readOnly) {
+    // Foxeer H743 firmware: settings are compiled in, CONFIG_SET must be refused cleanly.
+    try {
+      await fc.request(CMD.CONFIG_SET, encodeText(JSON.stringify({ section: 'board', data: fc.config.board })), { json: true });
+    } catch (e) {
+      assert(!/Timeout/.test(e.message), 'no reply to CONFIG_SET');
+      return 'read-only firmware: refused with a reason';
+    }
+    throw new Error('read-only firmware accepted CONFIG_SET');
+  }
   const before = fc.config.board.name;
   fc.set('board.name', 'CONFTEST');
   await fc.request(CMD.CONFIG_SET, encodeText(JSON.stringify({ section: 'board', data: fc.config.board })), { json: true });
@@ -160,6 +170,7 @@ await check('Downlink report', async () => {
 await check('CLI: version, diff', async () => {
   const v = await fc.cli('version');
   assert(/PRS-FC/.test(v), `version said "${v.slice(0, 60)}"`);
+  if (fc.readOnly) return 'read-only firmware: no diff';
   const diff = await fc.cli('diff');
   assert(/^save$/m.test(diff), 'diff does not end with save');
 });
@@ -170,7 +181,7 @@ await check('Blackbox list and read', async () => {
   if (!list.logs.length) return 'no logs to read';
   const l = list.logs[0];
   const bytes = await fc.readLog(l.id, Math.min(l.size, 65536));
-  const parsed = parseLog(bytes);
+  const parsed = parseAnyLog(bytes);
   return `${list.logs.length} logs, ${parsed.fields.length} fields, ${parsed.time.length} samples read`;
 });
 

@@ -1,122 +1,421 @@
-// PRS-FC firmware: I/O core.
+// ============================================================================
+//  ProjectRocketship-3 flight computer firmware
+//  Target: Foxeer H743 (4-8S) flight controller, repurposed.
 //
-// What is real here: motor-pad GPIO, edge-captured inputs, the DVR trigger
-// state machine, the NeoPixel engine, the Programmer and the fast OSD element.
-// What is stubbed: flight logic, sensors, MSP and the MAX7456 driver. Those
-// come from the existing flight controller code (docs/FIRMWARE_INTEGRATION.md).
-// The simulator in web/src/sim/fc-sim.js is the behavioural reference.
+//  Sensors : IMU (MPU6000/6500/ICM42688P) 500 Hz, DPS310 baro 64 Hz, GPS 10 Hz
+//  Downlink: ExpressLRS receiver (CRSF telemetry / Airport)
+//  OSD     : MSP DisplayPort to a DJI O4 / O3 / Vista / Walksnail / HDZero
+//  Logging : 16 MB onboard flash, 100 Hz in flight
+//  I/O     : motor pads as GPIO, DVR trigger, NeoPixels, Programmer (io_core)
+//  USB     : text console + MSP v2 for the web configurator (msp_host)
+//
+//  Main loop is cooperative and never blocks: every module does a bounded
+//  amount of work per call. A hardware watchdog resets the MCU if the loop
+//  ever stalls; flight state survives that reset (RTC backup registers).
+// ============================================================================
 #include <Arduino.h>
-#include "prs_config.h"
-#include "prs_state.h"
-#include "io/gpio_out.h"
-#include "io/gpio_in.h"
-#include "io/dvr.h"
-#include "io/leds.h"
-#include "logic/programmer.h"
-#include "osd/osd_fast.h"
+#include <stdarg.h>
+#include "board.h"
+#include "config.h"
+#include "state.h"
+#include "system.h"
+#include "imu.h"
+#include "baro.h"
+#include "gps.h"
+#include "power.h"
+#include "beeper.h"
+#include "flashlog.h"
+#include "logger.h"
+#include "link.h"
+#include "osd.h"
+#include "console.h"
+#include "geo.h"
+#include "sim.h"
+#include "io_core.h"
+#include "msp_host.h"
 
-uint8_t prsDefaultPrograms(Program* p, uint8_t max);
+using namespace proto;
 
-static IoConfig g_cfg;
-static SystemView g_sys;
-static DvrTrigger g_dvr;
-static Programmer g_prog;
-static Program g_programs[PROG_MAX];
-static bool g_recording = false;
+Rocket R;
 
-// ---- OSD output (replace with the MAX7456 / DisplayPort driver) ---------------
-struct SerialOsdWriter : OsdWriter {
-  void write(uint8_t x, uint8_t y, const uint8_t* codes, uint8_t len) override {
-    Serial.printf("[osd %u,%u] ", x, y);
-    for (uint8_t i = 0; i < len; i++) Serial.write(codes[i] >= 0x20 ? codes[i] : '*');
-    Serial.println();
-  }
-} g_osdOut;
+static uint32_t s_lastImuUs = 0;
+static uint32_t s_imuFailStreak = 0;
+static uint32_t s_lastImuRetryMs = 0, s_lastBaroRetryMs = 0;
+static uint32_t s_lastSnapMs = 0;
+static uint8_t s_evSeq = 0;
+static bool s_wasFix = false, s_wasLow = false;
+static bool s_rcArmPrev = false;
 
-// ---- recording (the DVR follows through the default programs) -----------------
-static void startRecording(uint32_t now) {
-  if (g_recording) return;
-  g_recording = true;
-  g_prog.emit(Ev::RecordStart, 0, now, g_sys);
+// SIM mode
+static FlightSim s_sim;
+static uint32_t s_simEndMs = 0;
+static float s_simBaroAcc = 0;
+
+// ------------------------------------------------------------------ flags
+uint16_t Rocket::flags() const {
+    uint32_t now = millis();
+    uint16_t f = 0;
+    if (imuOk) f |= F_IMU_OK;
+    if (baroOk) f |= F_BARO_OK;
+    if (gps.present) f |= F_GPS_PRESENT;
+    if (gps.fix) f |= F_GPS_FIX;
+    if (flashOk) f |= F_FLASH_OK;
+    if (logger::active()) f |= F_LOGGING;
+    if (flashlog::full()) f |= F_LOG_FULL;
+    if (link.lastFrameMs && now - link.lastFrameMs < 1500) f |= F_LINK;
+    if (armed) f |= F_ARMED;
+    if (fc.accSaturated) f |= F_ACCEL_SAT;
+    if (power.low) f |= F_LOW_BATT;
+    if (warmRestart) f |= F_WARM_RESTART;
+    if (padPosSet) f |= F_PAD_POS_SET;
+    if (osdLink) f |= F_OSD_LINK;
+    if (findMe) f |= F_FINDME;
+    if (sim) f |= F_SIM;
+    return f;
 }
 
-static void stopRecording(uint32_t now) {
-  if (!g_recording) return;
-  g_recording = false;
-  g_prog.emit(Ev::RecordStop, 0, now, g_sys);
+// ----------------------------------------------------------------- events
+void postEvent(EventCode code, EventSeverity sev, int32_t value, const char* fmt, ...) {
+    EventMsg e{};
+    e.seq = s_evSeq++;
+    e.t_ms = millis();
+    e.severity = sev;
+    e.code = code;
+    e.value = value;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(e.text, sizeof(e.text), fmt, ap);
+    va_end(ap);
+    link::queueEvent(e);
+    logger::event(code, sev, value, e.text);
+
+    // Flight events also drive the Programmer (arm/disarm edges come from io::poll).
+    switch (code) {
+    case EV_LAUNCH: io::emit(Ev::Launch); break;
+    case EV_BURNOUT: io::emit(Ev::Burnout); break;
+    case EV_APOGEE: io::emit(Ev::Apogee); break;
+    case EV_LANDED: io::emit(Ev::Landed); break;
+    case EV_GPS_FIX: io::emit(Ev::GpsFix); break;
+    case EV_GPS_LOST: io::emit(Ev::GpsLost); break;
+    case EV_LOG_FULL: io::emit(Ev::LogFull); break;
+    default: break;
+    }
+
+    // While the web configurator is connected, events go out as MSP EVENT
+    // frames instead of text so they don't interleave with binary replies.
+    if (msphost::active()) msphost::pushEvent(code, sev, e.text);
+    else if (Serial) Serial.printf("[%8lu] %s%s\r\n", (unsigned long)e.t_ms, sev == SEV_CRIT ? "!! " : (sev == SEV_WARN ? "! " : ""), e.text);
 }
 
-static void onDvrEdge(bool started) {
-  g_prog.emit(started ? Ev::DvrStart : Ev::DvrStop, 0, millis(), g_sys);
+static void drainFlightEvents() {
+    FlightEvent ev;
+    while (R.fc.popEvent(ev)) {
+        postEvent(ev.code, ev.sev, ev.value, "%s", ev.text);
+        switch (ev.code) {
+        case EV_CALIBRATED:
+            if (R.fc.state() == FlightState::PAD) {
+                R.armed = (RC_ARM_CHANNEL == 0);       // auto-arm unless a switch controls it
+                beeper::chirp(2, 80, 100);
+            }
+            break;
+        case EV_LANDED: R.findMe = true; flashlog::flush(); break;
+        case EV_APOGEE: flashlog::flush(); break;
+        default: break;
+        }
+    }
 }
 
-static int readInput(uint8_t id) { return gpio_in::shown(id, millis()) ? 1 : 0; }
-
-// ---- Programmer actions ----------------------------------------------------------
-static void runAction(const Action& a) {
-  const uint32_t now = millis();
-  switch (a.type) {
-    case Act::Dvr:  // a: 0 stop, 1 start, 2 toggle
-      if (a.a == 2) g_dvr.toggle(now); else g_dvr.request(a.a == 1, now);
-      break;
-    case Act::Gpio:  // a: output id, b: 0 off 1 on 2 toggle 3 pulse
-      if (a.b == 3) gpio_out::pulse(a.a, now);
-      else if (a.b == 2) gpio_out::toggle(a.a);
-      else gpio_out::set(a.a, a.b == 1);
-      break;
-    case Act::Led:  // a: target (0 = all), b: effect, c: duration ms
-      leds::setEffect(a.a, (LedEffect)a.b, a.color, a.c, now);
-      break;
-    case Act::Record:
-      if (a.a) startRecording(now); else stopRecording(now);
-      break;
-    default:
-      // rails, VTX, buzzer, OSD message/profile, servos, logging: hooks into
-      // the flight controller code being ported.
-      break;
-  }
+// --------------------------------------------------------------- commands
+bool runCommand(const CommandMsg& c, const char* src) {
+    FlightState st = R.fc.state();
+    bool ground = (st == FlightState::PAD || st == FlightState::LANDED || st == FlightState::CALIBRATING);
+    bool ok = true;
+    const char* why = "";
+    switch (c.cmd) {
+    case CMD_PING: break;
+    case CMD_ZERO_BARO: ok = R.fc.zeroBaro(); why = "NOT ON PAD"; break;
+    case CMD_LOG_START: R.forceLog = true; break;
+    case CMD_LOG_STOP: R.forceLog = false; break;
+    case CMD_FINDME: R.findMe = c.arg != 0; break;
+    case CMD_ARM:
+        if (st != FlightState::PAD) { ok = false; why = "NOT ON PAD"; break; }
+        R.armed = c.arg != 0;
+        postEvent(R.armed ? EV_ARMED : EV_DISARMED, SEV_INFO, 0, R.armed ? "ARMED" : "DISARMED");
+        break;
+    case CMD_ERASE_LOG:
+        if (c.key != DANGER_KEY) { ok = false; why = "BAD KEY"; break; }
+        if (!ground) { ok = false; why = "IN FLIGHT"; break; }
+        flashlog::startErase();
+        break;
+    case CMD_REBOOT:
+        if (c.key != DANGER_KEY) { ok = false; why = "BAD KEY"; break; }
+        if (!ground) { ok = false; why = "IN FLIGHT"; break; }
+        postEvent(EV_CMD_ACK, SEV_WARN, c.cmd, "REBOOTING (%s)", src);
+        flashlog::waitIdle(1000);
+        delay(200);
+        sys::reboot();
+        break;
+    case CMD_SIM_START:
+        if (c.key != DANGER_KEY) { ok = false; why = "BAD KEY"; break; }
+        if (st != FlightState::PAD || R.sim) { ok = false; why = "NOT ON PAD"; break; }
+        {
+            SimConfig sc;
+            sc.groundPa = R.fc.pressurePa() > 0 ? R.fc.pressurePa() : 101325.0f;
+            sc.padDelay = 4.0f;
+            s_sim.begin(sc);
+            R.sim = true;
+            s_simEndMs = 0;
+            s_simBaroAcc = 0;
+            R.fc.restartCalibration(millis());
+        }
+        break;
+    default: ok = false; why = "UNKNOWN";
+    }
+    if (c.cmd == CMD_PING) return true;      // heartbeat: link flag is enough, no event spam
+    if (ok) postEvent(EV_CMD_ACK, SEV_INFO, c.cmd, "CMD %u OK (%s)", c.cmd, src);
+    else postEvent(EV_CMD_REJECT, SEV_WARN, c.cmd, "CMD %u REFUSED: %s", c.cmd, why);
+    return ok;
 }
 
+static void onLinkCommand(const CommandMsg& c) {
+    // The ground station retries a command until it sees the ACK. Retries
+    // carry the same sequence number: ACK again, but don't execute twice.
+    static uint8_t lastSeq = 0xFF, lastCmd = 0;
+    static uint32_t lastMs = 0;
+    uint32_t now = millis();
+    if (c.cmd != CMD_PING && c.seq == lastSeq && c.cmd == lastCmd && now - lastMs < 5000) {
+        postEvent(EV_CMD_ACK, SEV_INFO, c.cmd, "CMD %u OK (DUP)", c.cmd);
+        return;
+    }
+    lastSeq = c.seq;
+    lastCmd = c.cmd;
+    lastMs = now;
+    runCommand(c, "RADIO");
+}
+
+// ---------------------------------------------------------------- sensors
+static void serviceImu(uint32_t nowUs) {
+    if (nowUs - s_lastImuUs < 2000) return;              // 500 Hz
+    float dt = (nowUs - s_lastImuUs) * 1e-6f;
+    s_lastImuUs = nowUs;
+    if (dt > 0.05f) dt = 0.002f;                          // after a stall
+
+    if (R.sim) {
+        s_sim.step(dt);
+        // Body frame = learned axis (or Z before calibration).
+        const float* ax = R.fc.calibrated() ? R.fc.axisUp() : nullptr;
+        float a = s_sim.axialSpecificForce();
+        float acc[3] = {0, 0, a};
+        if (ax) for (int i = 0; i < 3; i++) acc[i] = ax[i] * a;
+        float gyro[3] = {R.fc.gyroBias()[0], R.fc.gyroBias()[1], R.fc.gyroBias()[2]};
+        R.fc.onImu(millis(), acc, gyro, dt, false);
+        s_simBaroAcc += dt;
+        if (s_simBaroAcc >= 1.0f / 64) { s_simBaroAcc = 0; R.fc.onBaro(millis(), s_sim.pressure(), 20.0f); }
+        return;
+    }
+
+    if (!R.imuOk) {
+        // Retry the IMU (less often in flight: begin() blocks ~250 ms)
+        uint32_t now = millis();
+        uint32_t period = R.fc.inFlight() ? 3000 : 1000;
+        if (now - s_lastImuRetryMs > period) {
+            s_lastImuRetryMs = now;
+            if (imu::begin()) {
+                R.imuOk = true;
+                s_imuFailStreak = 0;
+                R.imuType = imu::type();
+                R.fc.setImuHealthy(true);
+                postEvent(EV_SENSOR_RECOVER, SEV_WARN, 1, "IMU RECOVERED");
+            }
+        }
+        return;
+    }
+    ImuReading r;
+    if (imu::read(r)) {
+        s_imuFailStreak = 0;
+        R.fc.onImu(millis(), r.acc, r.gyro, dt, r.saturated);
+    } else if (++s_imuFailStreak > 50) {
+        R.imuOk = false;
+        R.fc.setImuHealthy(false);
+        R.noteError();
+        postEvent(EV_SENSOR_FAIL, SEV_CRIT, 1, "IMU FAILED");
+    }
+}
+
+static void serviceBaro() {
+    if (R.sim) return;
+    float p, t;
+    if (baro::poll(p, t)) R.fc.onBaro(millis(), p, t);
+    bool h = baro::healthy();
+    if (R.baroOk && !h) {
+        R.baroOk = false;
+        R.fc.setBaroHealthy(false);
+        R.noteError();
+        postEvent(EV_SENSOR_FAIL, SEV_CRIT, 2, "BARO FAILED");
+    }
+    if (!R.baroOk) {
+        uint32_t now = millis();
+        if (now - s_lastBaroRetryMs > 1000) {
+            s_lastBaroRetryMs = now;
+            baro::recoverBus();
+            if (baro::begin()) {
+                R.baroOk = true;
+                R.fc.setBaroHealthy(true);
+                postEvent(EV_SENSOR_RECOVER, SEV_WARN, 2, "BARO RECOVERED");
+            }
+        }
+    }
+}
+
+static void servicePadAndGps() {
+    const GpsState& g = R.gps;
+    if (g.fix && !s_wasFix) postEvent(EV_GPS_FIX, SEV_INFO, g.sats, "GPS FIX %u SATS", g.sats);
+    if (!g.fix && s_wasFix) postEvent(EV_GPS_LOST, SEV_WARN, 0, "GPS FIX LOST");
+    s_wasFix = g.fix;
+
+    // Pad position tracks the GPS while sitting on the pad, frozen at launch.
+    FlightState st = R.fc.state();
+    if (g.fix && (st == FlightState::PAD || st == FlightState::CALIBRATING) && g.sats >= 5) {
+        R.padLatE7 = g.latE7;
+        R.padLonE7 = g.lonE7;
+        R.padPosSet = true;
+    }
+    if (R.padPosSet && (g.latE7 || g.lonE7))
+        geoDistBearing(R.padLatE7, R.padLonE7, g.latE7, g.lonE7, R.padDistM, R.padBearingDeg);
+
+    if (R.power.low && !s_wasLow) postEvent(EV_LOW_BATT, SEV_WARN, (int32_t)(R.power.vbat * 100), "LOW BATTERY %.2fV", R.power.vbat);
+    s_wasLow = R.power.low;
+}
+
+static void serviceRcSwitches() {
+    uint32_t now = millis();
+    if (now - R.link.lastRcMs > 1000) return;
+    if (RC_ARM_CHANNEL >= 1 && RC_ARM_CHANNEL <= 16) {
+        bool on = R.link.rc[RC_ARM_CHANNEL - 1] > 1700;
+        if (on != s_rcArmPrev && R.fc.state() == FlightState::PAD) {
+            CommandMsg c{CMD_ARM, 0, on ? 1 : 0, 0};
+            runCommand(c, "SWITCH");
+        }
+        s_rcArmPrev = on;
+    }
+    if (RC_FINDME_CHANNEL >= 1 && RC_FINDME_CHANNEL <= 16 && R.link.rc[RC_FINDME_CHANNEL - 1] > 1700) R.findMe = true;
+}
+
+static void serviceSnapshot() {
+    uint32_t now = millis();
+    if (R.sim) return;                                   // never resume a simulated flight
+    if (R.fc.inFlight()) {
+        if (now - s_lastSnapMs >= 100) { s_lastSnapMs = now; sys::saveSnapshot(R.fc.snapshot(now)); }
+    } else if (s_lastSnapMs) {
+        sys::clearSnapshot();
+        s_lastSnapMs = 0;
+    }
+}
+
+static void serviceSim() {
+    if (!R.sim) return;
+    uint32_t now = millis();
+    if (s_sim.landed() && R.fc.state() == FlightState::LANDED) {
+        if (s_simEndMs == 0) s_simEndMs = now + 8000;
+        if (now > s_simEndMs) {
+            R.sim = false;
+            R.findMe = false;
+            postEvent(EV_INFO, SEV_INFO, 0, "SIMULATION FINISHED");
+            R.fc.restartCalibration(now);
+        }
+    }
+}
+
+// =================================================================== setup
 void setup() {
-  Serial.begin(115200);
-  prsDefaultIoConfig(g_cfg);
-  gpio_out::begin(g_cfg.outputs, PRS_MAX_IO);
-  gpio_in::begin(g_cfg.inputs, PRS_MAX_IO);
-  g_dvr.begin(g_cfg.dvr, onDvrEdge, readInput);
-  leds::begin(g_cfg.leds);
-  g_prog.begin(g_programs, PROG_MAX, runAction);
+    sys::earlyInit();
+    sys::watchdogBegin(4000);              // generous during init
+    R.resetReason = sys::resetReason();
+    R.bootCount = sys::bootCount();
 
-  prsDefaultPrograms(g_programs, PROG_MAX);  // same set as the configurator's defaults
-  g_prog.emit(Ev::Boot, 0, millis(), g_sys);
+    beeper::begin();
+    Serial.begin(115200);                  // USB CDC (doesn't block without a host)
+
+    FlightConfig fcfg;
+    fcfg.launchAccelG = LAUNCH_ACCEL_G;
+    fcfg.apogeeLockoutMs = APOGEE_LOCKOUT_MS;
+    R.fc.begin(fcfg);
+
+    R.imuOk = imu::begin();
+    R.imuType = imu::type();
+    sys::watchdogKick();
+    R.baroOk = baro::begin();
+    sys::watchdogKick();
+    R.flashOk = flashlog::begin();
+    sys::watchdogKick();
+    R.fc.setImuHealthy(R.imuOk);
+    R.fc.setBaroHealthy(R.baroOk);
+
+    power::begin();
+    gps::begin();
+    link::begin();
+    link::onCommand(onLinkCommand);
+    osd::begin();
+    logger::begin();
+    io::begin();
+
+    // Rebooted in the air? (watchdog / brown-out / ESD) -> resume the flight.
+    FlightComputer::Snapshot snap;
+    if (R.resetReason != RST_POWER_ON && sys::loadSnapshot(snap)) {
+        R.fc.restore(snap, millis());
+        R.warmRestart = true;
+        R.armed = true;
+        logger::session("WARM RESTART");
+    } else {
+        sys::clearSnapshot();
+        logger::session("BOOT");
+    }
+
+    postEvent(EV_BOOT, (R.imuOk && R.baroOk) ? SEV_INFO : SEV_CRIT, R.resetReason, "BOOT %s IMU:%s BARO:%s LOG:%s",
+              sys::resetReasonName(R.resetReason), imu::typeName(), R.baroOk ? "OK" : "FAIL", R.flashOk ? "OK" : "FAIL");
+    if (!R.imuOk) postEvent(EV_SENSOR_FAIL, SEV_CRIT, 1, "IMU NOT FOUND");
+    if (!R.baroOk) postEvent(EV_SENSOR_FAIL, SEV_CRIT, 2, "BARO NOT FOUND");
+    if (!R.flashOk) postEvent(EV_SENSOR_FAIL, SEV_CRIT, 3, "LOG FLASH NOT FOUND");
+
+    beeper::chirp((R.imuOk && R.baroOk) ? 1 : 3, 150, 150);
+    s_lastImuUs = micros();
+    sys::watchdogBegin(WATCHDOG_TIMEOUT_MS);   // (re-begin just sets the reload value)
 }
 
+// ==================================================================== loop
 void loop() {
-  static uint32_t lastLeds = 0;
-  const uint32_t now = millis();
+    uint32_t t0 = micros();
+    uint32_t now = millis();
 
-  // inputs -> program events
-  for (uint8_t id = 1; id <= PRS_MAX_IO; id++) {
-    int8_t e = gpio_in::takeEdge(id, now);
-    if (e) g_prog.emit(e > 0 ? Ev::PinHigh : Ev::PinLow, id, now, g_sys);
-  }
+    serviceImu(t0);
+    serviceBaro();
+    R.fc.tick(now);
+    drainFlightEvents();
 
-  // system snapshot for LEDs and conditions (flight values come from the FC code)
-  g_sys.recording = g_recording;
-  g_sys.inputs = gpio_in::mask(now);
-  g_sys.dvr = g_dvr.believed();
+    gps::poll(R.gps);
+    power::poll(R.power);
+    servicePadAndGps();
+    serviceRcSwitches();
+    serviceSnapshot();
+    serviceSim();
+    io::poll(now);
 
-  gpio_out::service(now);
-  g_dvr.service(now, g_recording);
-  g_prog.tick(now, g_sys);
+    link::poll();
+    R.osdLink = osd::linked();
+    osd::poll();
 
-  // DEBUGLEDINPUT: redraw on change, every frame (here: every loop pass)
-  osd_fast::frame(g_cfg.debugInput, gpio_in::shown(g_cfg.debugInput.input, now), g_osdOut);
+    logger::poll();
+    flashlog::poll();
+    if (flashlog::full()) {
+        static bool told = false;
+        if (!told) { told = true; postEvent(EV_LOG_FULL, SEV_WARN, 0, "LOG FLASH FULL"); }
+    }
 
-  if (now - lastLeds >= 33) {  // ~30 Hz
-    lastLeds = now;
-    leds::update(g_sys, now);
-  }
+    beeper::poll();
+    console::poll();
+    sys::watchdogKick();
 
-  // Bench hook: 'r' toggles recording over USB serial.
-  if (Serial.available() && Serial.read() == 'r') g_recording ? stopRecording(now) : startRecording(now);
+    uint32_t dt = micros() - t0;
+    if (dt > R.loopMaxUs) R.loopMaxUs = dt;
+    R.loopAvgUs = (R.loopAvgUs * 63 + dt) / 64;
 }

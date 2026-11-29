@@ -83,61 +83,45 @@ export const UART_FUNCTIONS = [
 
 export const BAUD_RATES = [4800, 9600, 19200, 38400, 57600, 115200, 230400, 420000, 460800, 921600];
 
-export const IMU_TYPES = ['ICM42688P', 'BMI270', 'MPU6000', 'ICM20602', 'LSM6DSO'];
+export const IMU_TYPES = ['MPU6000', 'MPU6500', 'ICM42688P', 'BMI270', 'ICM20602', 'LSM6DSO'];
 export const BARO_TYPES = ['DPS310', 'BMP280', 'BMP388', 'MS5611', 'SPL06'];
 export const MAG_TYPES = ['none', 'QMC5883L', 'HMC5883L', 'IST8310', 'LIS3MDL'];
 export const HIGHG_TYPES = ['none', 'ADXL375', 'H3LIS331DL'];
 export const BUSES = ['SPI1', 'SPI2', 'SPI3', 'SPI4', 'I2C1', 'I2C2', 'I2C3'];
 
-// Board presets. Pin maps are placeholders until the real board target
-// files are imported; "custom" boards expose every field.
+// The one supported board: Foxeer H743 (4-8S) running the ProjectRocketship-3
+// firmware in firmware/. Pin map mirrors firmware/include/board.h and
+// firmware/include/prs_pins.h. Motor/timer pads were read out of this board's
+// own Betaflight 4.5.3 config (FOXEERH743 target).
+export const DEFAULT_TARGET = 'FOXEER_H743';
 export const BOARD_TARGETS = {
-  FOXEER_F722_V4: {
-    label: 'Foxeer F722 V4',
-    mcu: 'STM32F722RET6',
-    uarts: [1, 2, 3, 4, 5, 6],
-    fixed: true,
-    flashBytes: 16 * 1024 * 1024,
-    sensors: { imu: { type: 'ICM42688P', bus: 'SPI1' }, baro: { type: 'DPS310', bus: 'I2C1' }, osd: 'AT7456E' },
-    uartDefaults: { 1: 'msp', 2: 'serialrx', 3: 'gps', 4: 'vtx_smartaudio', 5: 'none', 6: 'displayport' },
-    pins: ['PC8', 'PC9', 'PB10', 'PB11', 'PA15', 'PB3', 'PB4', 'PB5'],
-    motorPads: [['M1', 'PB0', 'TIM3 CH3'], ['M2', 'PB1', 'TIM3 CH4'], ['M3', 'PA2', 'TIM2 CH3'], ['M4', 'PA3', 'TIM2 CH4']],
-    extraPads: [['LED', 'PA8', 'TIM1 CH1'], ['BZ', 'PC13', null]],
-  },
-  FOXEER_H743_V1: {
-    label: 'Foxeer H743 V1',
+  FOXEER_H743: {
+    label: 'Foxeer H743',
     mcu: 'STM32H743VIT6',
-    uarts: [1, 2, 3, 4, 5, 6, 7, 8],
+    mcuFlashBytes: 2 * 1024 * 1024,
+    uarts: [1, 2, 3, 6, 7],
     fixed: true,
     flashBytes: 16 * 1024 * 1024,
-    sensors: { imu: { type: 'ICM42688P', bus: 'SPI1' }, baro: { type: 'DPS310', bus: 'I2C2' }, osd: 'AT7456E' },
-    uartDefaults: { 1: 'msp', 2: 'serialrx', 3: 'gps', 4: 'vtx_smartaudio', 5: 'none', 6: 'displayport', 7: 'mavlink', 8: 'none' },
-    pins: ['PE2', 'PE3', 'PE4', 'PE5', 'PD10', 'PD11', 'PE9', 'PE11'],
-    motorPads: [['M1', 'PB0', 'TIM3 CH3'], ['M2', 'PB1', 'TIM3 CH4'], ['M3', 'PA0', 'TIM5 CH1'], ['M4', 'PA1', 'TIM5 CH2'], ['M5', 'PA2', 'TIM5 CH3'], ['M6', 'PA3', 'TIM5 CH4'], ['M7', 'PD12', 'TIM4 CH1'], ['M8', 'PD13', 'TIM4 CH2']],
-    extraPads: [['LED', 'PA8', 'TIM1 CH1'], ['BZ', 'PC13', null]],
-  },
-  CUSTOM_F7: {
-    label: 'Custom STM32F7 board',
-    mcu: 'STM32F722',
-    uarts: [1, 2, 3, 4, 5, 6],
-    fixed: false,
-    flashBytes: 16 * 1024 * 1024,
+    sensors: { imu: { type: 'MPU6000', bus: 'SPI2' }, baro: { type: 'DPS310', bus: 'I2C1' }, osd: 'MSP DisplayPort' },
+    // ELRS receiver on the DJI plug (UART7), air unit MSP on T2/R2, GPS on T6/R6.
+    // Firmware: RX_UART / OSD_UART in firmware/include/config.h.
+    uartDefaults: { 1: 'none', 2: 'displayport', 3: 'none', 6: 'gps', 7: 'serialrx' },
+    uartPads: { 1: 'T1/R1 (PA9/PA10)', 2: 'T2/R2 (PA2/PA3)', 3: 'T3/R3 (PB10/PB11)', 6: 'T6/R6 (PC6/PC7)', 7: 'DJI plug T7/R7 (PE8/PE7)' },
     pins: [],
-  },
-  CUSTOM_H7: {
-    label: 'Custom STM32H7 board',
-    mcu: 'STM32H743',
-    uarts: [1, 2, 3, 4, 5, 6, 7, 8],
-    fixed: false,
-    flashBytes: 16 * 1024 * 1024,
-    pins: [],
+    motorPads: [['M1', 'PB4', 'TIM3 CH1'], ['M2', 'PB5', 'TIM3 CH2'], ['M3', 'PB0', 'TIM3 CH3'], ['M4', 'PB1', 'TIM3 CH4'], ['M5', 'PD12', 'TIM4 CH1'], ['M6', 'PD13', 'TIM4 CH2'], ['M7', 'PC8', 'TIM8 CH3'], ['M8', 'PC9', 'TIM8 CH4']],
+    extraPads: [['LED', 'PA8', 'TIM1 CH1']],
+    // Used by the flight core, never assignable: buzzer PD2, status LED PC13.
+    fixedPins: { beeper: 'PD2', statusLed: 'PC13', vbat: 'PC3', current: 'PC2' },
   },
 };
+
+// Configs from older builds may name boards that no longer exist.
+export const boardTarget = (t) => (t in BOARD_TARGETS ? t : DEFAULT_TARGET);
 
 // Every assignable pin on a board: motor pads first, then LED/buzzer pads, then
 // spare GPIO. Motor pads have a timer, so they can do PWM, servo and NeoPixel.
 export function boardPads(target) {
-  const t = BOARD_TARGETS[target] || {};
+  const t = BOARD_TARGETS[boardTarget(target)];
   const pads = [...(t.motorPads || []), ...(t.extraPads || [])].map(([pad, pin, timer]) => ({ pad, pin, timer, motor: pad.startsWith('M') }));
   const seen = new Set(pads.map((p) => p.pin));
   for (const pin of t.pins || []) if (!seen.has(pin)) { pads.push({ pad: null, pin, timer: null, motor: false }); seen.add(pin); }

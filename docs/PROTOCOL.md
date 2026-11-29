@@ -10,6 +10,15 @@ crc8: DVB-S2 (poly 0xD5) over flag, cmd, size and payload
 
 Every request gets exactly one reply with the same `cmd`. Max payload 16 KB. The source of truth is `web/src/shared/msp.js` and `web/src/shared/constants.js`.
 
+**Foxeer H743 firmware** (`firmware/src/msp_host.cpp`) shares the USB port with its text console: a frame starts with `$X`, anything else is a console line. It differs from the simulator as follows:
+- FC_INFO has `configWritable: false`
+- CONFIG_GET returns only the sections it owns, and the client merges them onto its defaults
+- CONFIG_SET / SAVE / DEFAULTS reply with an error
+- LOG_LIST has one log in format `prs3-logrec64`: raw 64-byte records, `firmware/lib/RocketCore/src/logrec.h`, converted by `web/src/shared/prs3.js`
+- requests over 1 KB are refused
+
+See `FIRMWARE_INTEGRATION.md`.
+
 ## Commands (0x5000 block)
 
 | ID | Name | Request | Reply |
@@ -57,7 +66,9 @@ See the header comment in `web/src/shared/logformat.js`. It's a magic line, a JS
 
 ## Downlink formats
 
-**CRSF telemetry** (FC → receiver, then relayed to the radio): `web/src/shared/crsf.js`. Standard frames are GPS 0x02, Vario 0x07, Battery 0x08, Baro altitude 0x09 (Betaflight encoding), Attitude 0x1E and Flight mode 0x21 (phase name, `*` when disarmed). The FC sends one frame per telemetry slot, round robin over the enabled frames.
+**Foxeer firmware over ELRS**: standard CRSF GPS / battery / baro altitude / flight mode, plus custom `0x80` frames (`F` fast, `S` status, `E` event) and uplink commands in a CRSF `MSP_WRITE` frame (MSP command 250). Defined in `firmware/lib/RocketCore/src/rocket_proto.h`; web decoder `web/src/shared/prs3.js`.
+
+**CRSF telemetry (simulator)** (FC → receiver, then relayed to the radio): `web/src/shared/crsf.js`. Standard frames are GPS 0x02, Vario 0x07, Battery 0x08, Baro altitude 0x09 (Betaflight encoding), Attitude 0x1E and Flight mode 0x21 (phase name, `*` when disarmed). The FC sends one frame per telemetry slot, round robin over the enabled frames.
 
 **LoRa packet** (FC → ground): `web/src/shared/lora.js`.
 `'P' seq mask hdr [callsign] fields… crc8`. The mask byte says which field groups follow, so the ground decoder needs no configuration. Airtime uses the Semtech SX127x formula (explicit header, CRC, 8-symbol preamble, low-data-rate optimisation when a symbol is longer than 16 ms).

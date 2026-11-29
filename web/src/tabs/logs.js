@@ -4,7 +4,7 @@ import { pageHeader } from '../ui/page.js';
 import { toast, confirmDialog } from '../ui/toast.js';
 import { LineChart } from '../ui/chart.js';
 import { createMap } from '../ui/map.js';
-import { parseLog } from '../shared/logformat.js';
+import { parseAnyLog as parseLog } from '../shared/prs3.js';
 import { PHASES, PHASE_LABEL } from '../shared/constants.js';
 
 // Chart groups: one unit per chart (no dual axes).
@@ -61,15 +61,16 @@ export default {
       }
       const tbody = h('tbody', res.logs.slice().reverse().map((l) => h('tr', {},
         h('td', { class: 'mono' }, l.name),
-        h('td', new Date(l.created).toLocaleString()),
-        h('td', { class: 'n' }, fmt.dur(l.durationS * 1000)),
-        h('td', { class: 'n' }, `${l.maxAlt.toFixed(0)} m`),
+        h('td', l.created ? new Date(l.created).toLocaleString() : '—'),
+        h('td', { class: 'n' }, l.durationS != null ? fmt.dur(l.durationS * 1000) : '—'),
+        h('td', { class: 'n' }, l.maxAlt != null ? `${l.maxAlt.toFixed(0)} m` : '—'),
         h('td', { class: 'n' }, fmt.bytes(l.size)),
         h('td', { class: 'n' }, h('div', { class: 'row', style: { justifyContent: 'flex-end', gap: '4px' } },
           button('View', { small: true, onClick: () => fetchLog(l, 'view') }),
           button('', { small: true, icon: 'download', variant: 'ghost', title: 'Download .prslog', onClick: () => fetchLog(l, 'save') }),
           button('', { small: true, icon: 'trash', variant: 'ghost', title: 'Erase', onClick: async () => {
-            if (!(await confirmDialog({ title: `Erase ${l.name}?`, body: 'This log is deleted from the flight computer.', confirm: 'Erase', danger: true }))) return;
+            const whole = l.format === 'prs3-logrec64';
+            if (!(await confirmDialog({ title: `Erase ${l.name}?`, body: whole ? 'The whole flight log flash is erased (every session). Only works on the pad or after landing.' : 'This log is deleted from the flight computer.', confirm: 'Erase', danger: true }))) return;
             try {
               await fc.eraseLog(l.id);
               loadList();
@@ -91,7 +92,8 @@ export default {
       document.body.append(t);
       try {
         const bytes = await fc.readLog(l.id, l.size, (f) => text(prog, `Downloading ${l.name} ${Math.round(f * 100)}%`));
-        if (action === 'save') download(`${fc.config.board.name}-${l.name}.prslog`, bytes);
+        // The Foxeer firmware hands out its raw 64-byte flash records (.bin); both open here.
+        if (action === 'save') download(`${fc.config.board.name}-${l.name}.${l.format === 'prs3-logrec64' ? 'bin' : 'prslog'}`, bytes);
         else openLog(parseLog(bytes), `${fc.config.board.name}-${l.name}`, bytes);
       } catch (e) {
         toast(`Download failed: ${e.message}`, 'error');

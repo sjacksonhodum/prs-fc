@@ -45,8 +45,17 @@ export function parseHex(textContent) {
   return { segments, start, size: bytes.size };
 }
 
+// PlatformIO's firmware.bin ends with a 16-byte DFU suffix ("UFD" signature,
+// length 16, CRC). It is metadata for dfu-util, not part of the image.
+export function stripDfuSuffix(bytes) {
+  const n = bytes.length;
+  if (n > 16 && bytes[n - 8] === 0x55 && bytes[n - 7] === 0x46 && bytes[n - 6] === 0x44 && bytes[n - 5] === 16) return bytes.subarray(0, n - 16);
+  return bytes;
+}
+
 export function binToImage(buffer, address = 0x08000000) {
-  return { segments: [{ address, data: new Uint8Array(buffer) }], start: null, size: buffer.byteLength };
+  const data = stripDfuSuffix(new Uint8Array(buffer));
+  return { segments: [{ address, data }], start: null, size: data.length };
 }
 
 export async function sha256(segments) {

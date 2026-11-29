@@ -1,27 +1,103 @@
-# PRS-FC firmware
+# PRS-FC firmware: Foxeer H743
 
-PlatformIO, STM32 Arduino core. Builds for the Foxeer F722 and H743 targets:
+PlatformIO, STM32 Arduino core. One target: the **Foxeer H743 (4-8S)** flight controller, running the ProjectRocketship-3 flight computer firmware (bench-verified on the real board 2026-11-15, ELRS link verified 2026-11-19), plus the PRS-FC I/O core and a bridge to the web configurator.
 
 ```sh
-pio run -e foxeer_f722     # STM32F722 (Nucleo-F722ZE definition until the Foxeer board file lands)
-pio run -e foxeer_h743     # STM32H743VIT6
+pio run                      # build (.pio/build/foxeer_h743/firmware.bin)
+pio run -t upload            # flash over USB DFU (hold BOOT the first time; later, type "dfu" in the console)
+pio device monitor           # console at 115200, type "help"
+make -C test/host            # PC tests: flight core (320) + configurator bridge (needs Node 18+)
+python3 tools/fc.py flash    # build + flash without pressing BOOT
 ```
 
-## What's here
+Or flash from the browser: `cd ../web && npm run firmware:release`, then the **Firmware flasher** tab offers the build as a release.
 
-| Module | File | What it does |
+**Read [`../docs/SETUP.md`](../docs/SETUP.md) before flying:** wiring, ELRS / EdgeTX settings, DJI setup, pre-flight checklist.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `include/config.h` | **All user settings**: receiver link mode and UART, OSD grid, GPS, battery, logging, launch detection |
+| `include/board.h` | Foxeer H743 pin map (sensors, UARTs, ADC, beeper, LED) |
+| `include/prs_pins.h` | Motor / LED pads for the I/O core, plus the pins it may never touch |
+| `lib/RocketCore/` | Hardware-independent core: flight logic, Kalman, AHRS, CRSF, rocket protocol, MSP, OSD layout, log format (unit-tested on the PC) |
+| `src/main.cpp` | Main loop: sensors → flight computer → link, OSD, logger, I/O, console |
+| `src/imu.* baro.* gps.* power.* beeper.*` | Drivers: MPU6000 / MPU6500 / ICM42688P (SPI2), DPS310 (I2C1), u-blox / NMEA GPS (UART6), ADC, buzzer |
+| `src/flashlog.* logger.*` | W25Q128 16 MB append-only log, 100 Hz in flight, 1.5 s pre-launch |
+| `src/link.*` | **ELRS receiver (CRSF)**: telemetry down, commands up. See "Radio link" below |
+| `src/osd.*` | MSP DisplayPort OSD for DJI O3 / O4, Vista, Walksnail, HDZero |
+| `src/system.*` | Watchdog, reset cause, warm restart from RTC backup registers, DFU jump |
+| `src/console.*` | USB text console (`help`) |
+| `src/msp_host.*` | **Configurator bridge**: MSP v2 (`docs/PROTOCOL.md`) on the same USB port |
+| `src/io_core.*`, `src/io/`, `src/logic/` | I/O core: motor pads as GPIO, inputs, DVR trigger, NeoPixels, Programmer |
+| `src/config_defaults.cpp` | I/O defaults and default programs (mirror `web/src/shared/defaults.js`) |
+| `src/radio/lora_cmd.*` | LoRa uplink decoder (not wired: this board has no LoRa radio) |
+| `test/host/` | PC test suites; `msp_host_test.cpp` + `check_msp.mjs` test the bridge |
+| `tools/` | `fc.py` (flash / commands), `elrs_wifi.sh` (ELRS web UI over a WiFi dongle), `ground/` (log download, link test, Python protocol mirror) |
+| `boards/foxeer_h743.json` | PlatformIO board definition (STM32H743VIT6, HSI clock) |
+| `backups/` | Your original Betaflight 4.5.3 flash image (local only, not in git) |
+
+## Pins
+
+| Function | Pads | MCU |
 |---|---|---|
-| Pad table | `include/prs_pins.h` | Motor pads, LED and buzzer pads per target, plus `"PB0"` → pin parsing |
-| GPIO outputs | `src/io/gpio_out.*` | On/off, timed pulse, PWM (`analogWrite` on the pad timer), open-drain |
-| GPIO inputs | `src/io/gpio_in.*` | `CHANGE` interrupts, invert, edge counter, pulse stretch, rising/falling events |
-| DVR trigger | `src/io/dvr.*` | Port of the projectrocketship v1/v2 DVR logic, plus queued presses and status-LED resync |
-| NeoPixels | `src/io/leds.*` | Port of `web/src/shared/leds.js`: roles, overlays, Programmer effects, fade |
-| Programmer | `src/logic/programmer.*` | Events → conditions → actions with wait steps. Fixed-size, no heap |
-| Fast OSD | `src/osd/osd_fast.*` | DEBUGLEDINPUT redrawn on change every frame |
-| Wiring | `src/main.cpp` | Recording drives the DVR, inputs feed events, actions dispatch to the modules |
+| IMU (SPI2) | on board | PB13/14/15, CS PB12 |
+| Baro DPS310 (I2C1) | on board | PB8 / PB9 |
+| Log flash W25Q128 (SPI3) | on board | PC10/11/12, CS PA15 |
+| **ELRS receiver** (default) | DJI plug **T7/R7** | UART7 PE8 / PE7 |
+| DJI / Walksnail / HDZero MSP (default) | **T2/R2** | USART2 PA2 / PA3 |
+| GPS | **T6/R6** | USART6 PC6 / PC7 |
+| Battery / current | main pads | PC3 / PC2 (ADC3) |
+| Buzzer / status LED | BZ / on board | PD2 / PC13 |
+| Motor pads M1–M8 | M1–M8 | PB4, PB5, PB0, PB1, PD12, PD13, PC8, PC9 (TIM3/TIM4/TIM8) |
+| LED strip | LED | PA8 (TIM1 CH1) |
 
-## Not here yet
+The receiver can move to T1/R1, T2/R2 or T3/R3 and the air unit to T1/R1 or the DJI plug: `RX_UART` / `OSD_UART` in `config.h`. The motor-pad map was read out of this board's own Betaflight config.
 
-Flight logic, sensors, MSP and the MAX7456 driver. Those get ported from the existing flight controller code. `web/src/sim/fc-sim.js` is the reference for every behaviour, and `npm run conformance -- --port …` (in `web/`) checks the result.
+## Radio link (ExpressLRS)
 
-Over USB serial at 115200 baud, sending `r` toggles recording, so you can watch the DVR line and LEDs on the bench.
+Carried over unchanged from ProjectRocketship-3:
+
+- **Receiver protocol:** CRSF at 420000 baud (ELRS receiver "Serial Protocol" = CRSF), or ELRS Airport (`LINK_MODE` in `config.h`).
+- **Downlink:** a byte budget (`TELEMETRY_BYTES_PER_SEC`, 140 B/s for 250 Hz at Telem Ratio 1:2) spread over a schedule of frames:
+  - standard CRSF GPS, battery, baro altitude and flight mode, so the handset shows coordinates, altitude and state on its own telemetry screen
+  - custom `0x80` frames: `F` fast (altitude, speed, IMU, attitude, battery), `S` status (GPS, maxima, link, health), `E` events (sent 3×)
+- **Uplink:** commands inside a CRSF `MSP_WRITE` frame (MSP command 250): ping, zero altitude, log on/off, find-me buzzer, arm, plus erase / reboot / sim behind a key. Duplicates (same sequence number) are ACKed but not run twice.
+- **Ground side:** the EdgeTX bridge script in [`../radio/`](../radio/) passes both directions over the radio's USB port. The web configurator's Ground station reads it (Links › ELRS), and so do `tools/ground/*.py`.
+- **Formats:** `lib/RocketCore/src/rocket_proto.h`. Mirrors: `web/src/shared/prs3.js` and `tools/ground/rocket_protocol.py`. Keep all three in sync; `web/test/prs3.test.js` uses byte vectors from the C++ encoder.
+
+## Web configurator over USB
+
+The USB port carries the text console and MSP v2 at once: a frame starts with `$X`, anything else is a console line. While the configurator is connected, events go out as MSP `EVENT` frames instead of text.
+
+| Works | Notes |
+|---|---|
+| Live telemetry, sensors, attitude, GPS, link, battery | The 220-byte frame from `docs/PROTOCOL.md`. Flight states map BOOT/CALIB → Safe, DESCENT → Drogue descent |
+| Arm / disarm, zero altitude, log on/off, locator beeper, recalibrate | Same rules as the console (`runCommand`) |
+| Recording, GPIO, DVR, LED commands | I/O core |
+| CLI tab | Every console command except `dump` |
+| Logs tab | Reads the raw flash; the web UI converts the 64-byte records to its log format |
+| Reboot / reboot to DFU | The flasher uses this |
+
+**Settings are read-only from the web UI.** The configurator shows the values this firmware really runs (board, UARTs, receiver, launch detection, battery, GPS, logging); everything else comes from its Foxeer defaults. Saving answers with "edit config.h and reflash". Pyro, switched power rails, servos, VTX control and the analog OSD font have no hardware path in this firmware yet.
+
+## I/O core
+
+Motor pads as GPIO, edge-captured inputs, the DVR trigger, NeoPixels and the Programmer. Moved over from the earlier I/O-only firmware and now fed by the flight core: launch, burnout, apogee, landing, GPS, link and arm events reach the default programs, and program actions drive the buzzer, logging and DVR. Defaults (`src/config_defaults.cpp`):
+- input 1 on M3
+- DVR on M4 (off)
+- outputs off
+- LED strip off: the bit-banged NeoPixel driver masks interrupts long enough to drop ELRS bytes at 420 kbaud
+
+`rec` in the console toggles recording.
+
+## Backup / going back to Betaflight
+
+Your original Betaflight 4.5.3 image (with your settings) was read off the board on 2026-11-15 and is in `backups/foxeer_h743_original_flash.bin` (local only). To restore it, put the FC in DFU mode and run:
+
+```sh
+~/.platformio/packages/tool-dfuutil/bin/dfu-util -a 0 -s 0x08000000:leave -D backups/foxeer_h743_original_flash.bin
+```
+
+The STM32 ROM bootloader can't be overwritten, so the Betaflight Configurator can always reflash the board too.

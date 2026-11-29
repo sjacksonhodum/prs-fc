@@ -195,11 +195,11 @@ export class SimDfuDevice {
   constructor(log) {
     this.log = log;
     this.xfer = 2048;
-    this.layout = parseMemoryLayout('@Internal Flash  /0x08000000/04*016Kg,01*064Kg,03*128Kg');
+    this.layout = parseMemoryLayout('@Internal Flash  /0x08000000/16*128Kg');
   }
   async open() {
     await sleep(300);
-    this.log('Simulated DFU device: STM32F722 bootloader (@Internal Flash /0x08000000/04*016Kg,01*064Kg,03*128Kg)');
+    this.log('Simulated DFU device: STM32H743 bootloader (@Internal Flash /0x08000000/16*128Kg)');
   }
   async massErase() { await sleep(1500); }
   async eraseRange(start, end, onProgress) {

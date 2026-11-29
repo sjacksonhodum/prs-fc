@@ -159,7 +159,7 @@ export const WIDGETS = {
             L.mode ? [button('Disconnect', { small: true, variant: 'ghost', onClick: () => gs.disconnect('lora') })]
               : [button('Connect', { small: true, onClick: () => gs.connectSerial('lora').catch((e) => e.name !== 'NotFoundError' && toast(e.message, 'error')) }),
                 fc.sim && button('Simulate', { small: true, variant: 'ghost', onClick: () => simLora(api) })]),
-          row('elrs', 'ELRS (radio mirror)', E.mode ? `${E.label} · ${gs.rate('elrs').toFixed(1)} frames/s · ${ageText(E.lastAt ? performance.now() - E.lastAt : Infinity)}` : 'EdgeTX Telemetry Mirror over USB',
+          row('elrs', 'ELRS (radio USB)', E.mode ? `${E.label} · ${gs.rate('elrs').toFixed(1)} frames/s · ${ageText(E.lastAt ? performance.now() - E.lastAt : Infinity)}${E.log.length ? ` · ${E.log[E.log.length - 1]}` : ''}` : 'rktlnk.lua bridge (two-way) or EdgeTX Telemetry Mirror',
             E.mode ? [button('Disconnect', { small: true, variant: 'ghost', onClick: () => gs.disconnect('elrs') })]
               : [button('Connect', { small: true, onClick: () => gs.connectSerial('elrs', 115200).catch((e) => e.name !== 'NotFoundError' && toast(e.message, 'error')) }),
                 fc.sim && button('Simulate', { small: true, variant: 'ghost', onClick: () => { try { gs.startSim('elrs'); } catch (e) { toast(e.message, 'error'); } } })]),
@@ -182,13 +182,18 @@ export const WIDGETS = {
       };
       const profSel = select({ value: 2, options: (api.fc.config?.osd.profiles || [{ name: 'Pad' }, { name: 'Flight' }, { name: 'Recovery' }]).map((p, i) => [i, p.name]), onChange: () => {} });
       const armRow = h('div', { class: 'row', style: { gap: '4px' } });
-      fill(grid, GS_COMMANDS.filter((c) => !c.arg && c.key !== 'ping').map((c) => button(c.label, { small: true, onClick: () => send(c.key) })),
-        h('span', { class: 'row', style: { gap: '4px' } }, profSel, button('Set OSD', { small: true, onClick: () => send('osd', Number(profSel.value)) })));
+      const cmdBtns = GS_COMMANDS.filter((c) => !c.arg).map((c) => ({ c, b: button(c.label, { small: true, onClick: () => send(c.key) }) }));
+      const osdBtn = button('Set OSD', { small: true, onClick: () => send('osd', Number(profSel.value)) });
+      fill(grid, cmdBtns.map((x) => x.b), h('span', { class: 'row', style: { gap: '4px' } }, profSel, osdBtn));
       el.append(h('div', { class: 'row-between', style: { marginBottom: '8px' } }, via, armRow), grid, logEl);
       const paint = () => {
         const u = api.gs.uplink();
-        text(via, u ? `Sending via ${u === 'lora' ? (api.gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa') : 'USB'}` : 'No uplink. Connect USB or a LoRa receiver.');
+        const name = { usb: 'USB', elrs: 'ELRS (radio bridge)', lora: api.gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa' }[u];
+        text(via, u ? `Sending via ${name}` : 'No uplink. Connect USB, a LoRa receiver, or the radio (ELRS bridge).');
         grid.classList.toggle('disabled', !u);
+        // Not every command exists on every link (ELRS carries the Foxeer firmware's set).
+        for (const { c, b } of cmdBtns) b.disabled = (u === 'elrs' && !c.elrs) || (u === 'lora' && c.lora === false);
+        osdBtn.disabled = u === 'elrs';
         fill(armRow, api.fc.connected && [
           button('Arm', { small: true, variant: 'danger', onClick: async () => {
             if (!(await confirmDialog({ title: 'Arm flight computer?', body: 'Pyro channels become live. Arming works over USB only, never over the radio.', confirm: 'Arm', danger: true, hold: 900 }))) return;

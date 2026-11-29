@@ -2,7 +2,7 @@ import { h, fill } from '../ui/dom.js';
 import { panel, field, select, number, textInput, button, pill } from '../ui/components.js';
 import { pageHeader, notice } from '../ui/page.js';
 import { confirmDialog, toast } from '../ui/toast.js';
-import { UART_FUNCTIONS, BAUD_RATES, BOARD_TARGETS, IMU_TYPES, BARO_TYPES, MAG_TYPES, HIGHG_TYPES, BUSES } from '../shared/constants.js';
+import { UART_FUNCTIONS, BAUD_RATES, BOARD_TARGETS, DEFAULT_TARGET, boardTarget, IMU_TYPES, BARO_TYPES, MAG_TYPES, HIGHG_TYPES, BUSES } from '../shared/constants.js';
 import { makeDefaults } from '../shared/defaults.js';
 
 const SINGLE = new Set(['serialrx', 'gps', 'vtx_smartaudio', 'vtx_tramp', 'displayport', 'runcam']);
@@ -16,27 +16,29 @@ export default {
   section: 'ports',
   mount(root, ctx) {
     const { fc } = ctx;
-    const target = BOARD_TARGETS[fc.config.board.target];
+    const target = BOARD_TARGETS[boardTarget(fc.config.board.target)];
 
     root.append(pageHeader('Ports & buses', 'UART functions and which bus each sensor chip is on.'));
 
-    // board target
-    let pending = fc.config.board.target;
-    const targetPanel = panel('Board target', { sub: target.mcu },
-      h('div', { class: 'row' },
-        select({ value: pending, options: Object.entries(BOARD_TARGETS).map(([k, v]) => [k, v.label]), onChange: (v) => (pending = v) }),
-        button('Apply board defaults', { onClick: async () => {
-          const t = BOARD_TARGETS[pending];
-          if (!(await confirmDialog({ title: `Use ${t.label} defaults?`, body: 'UART functions and sensor buses are replaced with the defaults for this board. Other settings are kept. Save afterwards to write it to the FC.', confirm: 'Apply' }))) return;
-          const d = makeDefaults(pending);
-          fc.set('board', { ...fc.config.board, target: pending, sensors: d.board.sensors });
+    // board (single supported target)
+    const targetPanel = panel('Board', { sub: target.mcu },
+      h('dl', { class: 'kv' },
+        h('dt', 'Board'), h('dd', target.label),
+        h('dt', 'IMU'), h('dd', `${fc.config.board.sensors.imu.type} on ${target.sensors.imu.bus}`),
+        h('dt', 'Barometer'), h('dd', `${target.sensors.baro.type} on ${target.sensors.baro.bus}`),
+        h('dt', 'Log flash'), h('dd', 'W25Q128 16 MB on SPI3'),
+        h('dt', 'OSD'), h('dd', `${target.sensors.osd} (DJI O3/O4, Vista, Walksnail, HDZero)`),
+        h('dt', 'Buzzer / LED'), h('dd', `${target.fixedPins.beeper} / ${target.fixedPins.statusLed}`)),
+      h('div', { class: 'row', style: { marginTop: '10px' } },
+        button('Reset ports to board defaults', { small: true, onClick: async () => {
+          if (!(await confirmDialog({ title: 'Reset UART functions?', body: 'UART functions and sensor buses go back to the Foxeer H743 defaults. Other settings are kept.', confirm: 'Reset' }))) return;
+          const d = makeDefaults(DEFAULT_TARGET);
+          fc.set('board', { ...fc.config.board, target: DEFAULT_TARGET, sensors: d.board.sensors });
           fc.set('ports', d.ports);
           ctx.rerender();
         } })),
       h('p', { class: 'small muted', style: { marginTop: '10px' } },
-        target.fixed
-          ? 'Preset pin maps are placeholders until the board target files from your existing firmware are imported. Verify against the board before flying.'
-          : 'Custom target: every UART function and sensor bus below is editable.'));
+        'Pin map from the Foxeer H743 Betaflight target and firmware/include/board.h. The firmware picks the receiver and air-unit UARTs with RX_UART / OSD_UART in firmware/include/config.h.'));
 
     // UARTs
     const tbody = h('tbody');
@@ -47,7 +49,7 @@ export default {
       fill(tbody, ...uarts.map((u, i) => {
         const dup = SINGLE.has(u.function) && counts[u.function] > 1;
         return h('tr', {},
-          h('td', { class: 'mono' }, `UART${u.id}`),
+          h('td', { class: 'mono' }, `UART${u.id}`, target.uartPads?.[u.id] && h('div', { class: 'tiny muted' }, target.uartPads[u.id])),
           h('td', {}, select({ path: `ports.uarts.${i}.function`, options: UART_FUNCTIONS, onChange: (fn) => {
             fc.set(`ports.uarts.${i}.baud`, DEFAULT_BAUD[fn] ?? 115200);
             renderUarts();

@@ -1,10 +1,12 @@
 # PRS-FC
 
-A rocket flight computer with a Betaflight-style configurator that runs entirely in the browser.
+A rocket flight computer built on a **Foxeer H743** FPV flight controller, with a Betaflight-style configurator that runs entirely in the browser. The Foxeer H743 is the only supported board.
 
 ```
+firmware/   Foxeer H743 firmware (PlatformIO): ProjectRocketship-3 flight core (sensors, Kalman,
+            ELRS/CRSF link, DJI OSD, 16 MB log) + I/O core + MSP bridge to the configurator
+radio/      EdgeTX scripts: TX16S <-> PC bridge for the ELRS link (two-way)
 ground/     LoRa ground receiver (CircuitPython, RP2040 + RFM95)
-firmware/   STM32 firmware (PlatformIO): pins, GPIO, DVR, NeoPixels, Programmer, fast OSD
 web/        Browser configurator (Vite, vanilla JS, three.js, Leaflet)
   src/shared/   Protocol, telemetry layout, config defaults, OSD, log format (shared by UI + sim)
   src/sim/      Simulated flight computer + rocket physics (runs in a Web Worker)
@@ -15,10 +17,11 @@ web/        Browser configurator (Vite, vanilla JS, three.js, Leaflet)
 docs/
   testing-checklist.html    145 tests: how to run each and what you should see (open in a browser)
   TEST_PLAN.md              Stage-by-stage plan from simulator to flight
+  SETUP.md                  Foxeer H743 wiring, ELRS / EdgeTX settings, DJI setup, pre-flight checklist
   GROUND_STATION.md         Links (USB / LoRa / ELRS), uplink commands, video capture, layout
   IO.md                     Motor pads as GPIO, DVR trigger, NeoPixels, DEBUGLEDINPUT, Programmer
   PROTOCOL.md               Wire protocol the firmware must speak
-  FIRMWARE_INTEGRATION.md   What to port from the existing FC firmware
+  FIRMWARE_INTEGRATION.md   How the Foxeer firmware maps onto the configurator, and what's left
 ```
 
 ## Run it
@@ -27,9 +30,14 @@ docs/
 cd web
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 57 tests, ~1 s
+npm test           # 63 tests, ~1 s
 npm run conformance -- --sim --flight   # firmware contract check (use --port for a real board)
 npm run build      # static site in web/dist, host anywhere (HTTPS needed for Web Serial)
+
+cd ../firmware
+~/.platformio/penv/bin/pio run          # build the Foxeer H743 firmware
+make -C test/host                       # flight-core tests + configurator bridge check
+cd ../web && npm run firmware:release   # offer the build in the web flasher
 ```
 
 Needs Node 18+ (`npm run dev` tells you if your shell picks up an older one; with nvm, `nvm use system`). Use Chrome or Edge on desktop. Web Serial and WebUSB are Chromium-only. The simulator works in any browser.
@@ -71,6 +79,19 @@ Toasts only confirm what you just did. The full history lives under the bell's A
 
 ## Status
 
-- The web configurator and simulator are complete and tested.
-- The firmware is the next step. The Foxeer F722/H743 pin maps in `web/src/shared/constants.js` are placeholders and are marked as such in the UI. Replace them from the real board target files. See `docs/FIRMWARE_INTEGRATION.md`.
+- **Board:** Foxeer H743 only. Pins come from `firmware/include/board.h` and the board's own Betaflight config (motor/timer pads). Other targets were removed.
+- **Firmware:** the ProjectRocketship-3 flight computer, bench-verified on the real board. It covers:
+  - IMU, baro and flash
+  - launch, apogee and landing detection
+  - simulated flight through the real firmware
+  - the ELRS link at 0 % frame loss
+  - DFU from the console
+
+  Still untested on hardware: GPS, the DJI OSD, battery power and range (see `docs/SETUP.md`).
+- **Configurator ↔ firmware:** USB carries MSP v2 next to the text console (`firmware/src/msp_host.cpp`):
+  - working: live telemetry, commands, CLI, logs and reboot-to-DFU
+  - read-only: settings are compiled in (`firmware/include/config.h`), and the UI says so
+  - not implemented in the firmware: pyro, power rails, servos and VTX control
+  - not yet tested on the board: the bridge itself. It passes the PC harness (`make -C firmware/test/host msp`). Run `npm run conformance -- --port …` once the board is plugged in.
+- **ELRS:** the Ground station reads the firmware's custom CRSF frames through the EdgeTX bridge in `radio/` and sends ping, beeper, zero-altitude and logging commands back up.
 - Map tiles load from openstreetmap.org. Without internet access the map shows a grid and the track still draws.
