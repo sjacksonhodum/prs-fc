@@ -42,10 +42,11 @@ const header = h('header', { class: 'app-header' },
 const nav = h('nav', { class: 'side', 'aria-label': 'Tabs' });
 const main = h('main', { class: 'main' });
 const savebarText = h('span', { class: 'savebar-text' });
+const saveBtn = button('Save to FC', { variant: 'primary', small: true, icon: 'check', onClick: save });
 const savebar = h('div', { class: 'savebar' },
   h('div', { class: 'savebar-inner' }, savebarText,
     button('Revert', { variant: 'ghost', small: true, onClick: () => fc.revert() }),
-    button('Save to FC', { variant: 'primary', small: true, icon: 'check', onClick: save })));
+    saveBtn));
 const statusbar = h('footer', { class: 'statusbar' });
 document.getElementById('app').append(h('div', { class: 'app' }, header, nav, main, statusbar));
 
@@ -224,7 +225,10 @@ fc.on('config-reset', () => mount(state.tab));
 function updateSavebar() {
   const n = fc.dirty.size;
   savebar.classList.toggle('show', n > 0);
-  fill(savebarText, 'Unsaved changes in ', h('b', [...fc.dirty].join(', ')));
+  // Foxeer firmware: settings are compiled in, so there is nothing to save to.
+  saveBtn.hidden = fc.readOnly;
+  if (fc.readOnly) fill(savebarText, 'Changed here only (', h('b', [...fc.dirty].join(', ')), '). This firmware takes settings from firmware/include/config.h.');
+  else fill(savebarText, 'Unsaved changes in ', h('b', [...fc.dirty].join(', ')));
 }
 
 window.addEventListener('beforeunload', (e) => {
