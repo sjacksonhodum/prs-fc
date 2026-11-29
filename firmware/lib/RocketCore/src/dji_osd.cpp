@@ -25,10 +25,13 @@ const Element LAYOUT[] = {
 };
 const size_t LAYOUT_N = sizeof(LAYOUT) / sizeof(LAYOUT[0]);
 
-size_t encodeOsdConfig(uint8_t* out, size_t cap, bool metric) {
+size_t encodeOsdConfig(uint8_t* out, size_t cap, bool metric, bool hd) {
+    // Betaflight src/main/msp/msp.c, case MSP_OSD_CONFIG.
+    constexpr uint8_t FLAG_FEATURE = 1 << 0, FLAG_DETECTED = 1 << 5, FLAG_MSP_DEVICE = 1 << 6;
+    constexpr uint8_t VIDEO_AUTO = 0, VIDEO_HD = 3;
     ByteWriter w(out, cap);
-    w.u8(0x01);                     // osd flags: OSD feature enabled
-    w.u8(0);                        // video system (auto)
+    w.u8(hd ? (FLAG_FEATURE | FLAG_MSP_DEVICE | FLAG_DETECTED) : FLAG_FEATURE);
+    w.u8(hd ? VIDEO_HD : VIDEO_AUTO);
     w.u8(metric ? 1 : 0);           // units: 0 imperial, 1 metric
     w.u8(0);                        // rssi alarm
     w.u16(0);                       // capacity alarm
@@ -47,6 +50,8 @@ size_t encodeOsdConfig(uint8_t* out, size_t cap, bool metric) {
     w.u8(0); w.u32(0);              // warning count + mask
     w.u8(1); w.u8(1);               // OSD profiles: 1, selected 1
     w.u8(0);                        // stick overlay radio mode
+    w.u8(24); w.u8(6);              // API 1.43: camera frame width / height (BF defaults)
+    w.u16(80);                      // API 1.46: link quality alarm % (BF default)
     return w.overflow() ? 0 : w.size();
 }
 
