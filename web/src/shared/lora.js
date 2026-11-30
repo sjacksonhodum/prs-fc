@@ -114,6 +114,7 @@ export const GS_COMMANDS = [
   { id: 12, key: 'zero_alt', label: 'Zero altitude', action: { cmd: 'zero_baro' }, elrs: { cmd: 2, arg: 0 }, lora: false },
   { id: 13, key: 'log_start', label: 'Force logging on', action: { cmd: 'log', state: 'start' }, elrs: { cmd: 3, arg: 0 }, lora: false },
   { id: 14, key: 'log_stop', label: 'Force logging off', action: { cmd: 'log', state: 'stop' }, elrs: { cmd: 4, arg: 0 }, lora: false },
+  { id: 17, key: 'output', label: 'Power output', arg: true, action: { cmd: 'rail' }, elrs: { cmd: 11, arg: 0 }, lora: false, hidden: true },
   { id: 15, key: 'arm', label: 'Arm (launch ready)', action: { cmd: 'arm' }, elrs: { cmd: 8, arg: 1 }, lora: false, hidden: true },
   { id: 16, key: 'disarm', label: 'Disarm', action: { cmd: 'disarm' }, elrs: { cmd: 8, arg: 0 }, lora: false, hidden: true },
 ];

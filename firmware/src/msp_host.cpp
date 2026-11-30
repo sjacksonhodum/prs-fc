@@ -20,6 +20,7 @@
 #include "console.h"
 #include "io_core.h"
 #include "json_util.h"
+#include "pdb.h"
 #include <string.h>
 
 using namespace proto;
@@ -39,7 +40,7 @@ constexpr const char* BOARD_ID = "FOXEER_H743";
 constexpr const char* READ_ONLY =
     "Settings are compiled into this firmware. Edit firmware/include/config.h and reflash.";
 constexpr size_t TELEMETRY_SIZE = 220;     // web/src/shared/telemetry.js
-constexpr size_t RX_MAX = 1024;            // larger requests are drained and refused
+constexpr size_t RX_MAX = 3072;            // larger requests are drained and refused
 constexpr uint32_t ACTIVE_MS = 3000;
 
 // ---- configurator phase indices (constants.js PHASES)
@@ -170,7 +171,8 @@ void buildTelemetry(uint8_t* out) {
   p.i8(R.link.snr);
   p.u8(R.link.rfMode);
   for (int i = 0; i < 16; i++) p.u16(R.link.rc[i]);
-  for (int i = 0; i < 8; i++) p.u8(0);                   // no switched power rails on this board
+  // power board channels as rails: RAIL_STATES 0 off, 2 on (web/src/shared/constants.js)
+  for (int i = 0; i < 8; i++) p.u8(PDB_ENABLED && i < pdb::N && pdb::get(i + 1) ? 2 : 0);
   p.u8(0);                                               // no pyro channels
   p.u8(0);
   p.u32(io::recElapsedMs());
@@ -209,6 +211,10 @@ void fcInfo(JsonOut& j) {
   j.key("sim").vbool(false);
   j.key("firmware").vstr("projectrocketship-3");
   j.key("configWritable").vbool(false);
+  // ...except these sections, which CONFIG_SET / CONFIG_SAVE accept.
+  j.key("writableSections").open('[');
+  if (PDB_ENABLED) j.vstr("power");
+  j.close(']');
   j.key("imu").vstr(imu::typeName());
   j.close('}');
 }
@@ -368,8 +374,18 @@ void config(JsonOut& j, const char* only) {
     j.key("cells").vint(BATTERY_CELLS ? BATTERY_CELLS : R.power.cells);
     j.key("vbatScale").vint((long)(VBAT_SCALE * 10));
     j.key("warnCell").vnum(CELL_LOW_V, 2);
-    j.key("currentSensor").vbool(true);
+    j.key("currentSensor").vbool(!PDB_ENABLED);
+    if (PDB_ENABLED) {
+      j.key("pdb").vbool(true);       // the configurator shows the power board's five fixed channels
+      pdb::railsJson(j);
+    }
     j.close('}');
+  }
+  if (want("servos")) {
+    // No servo outputs in this firmware: the power board owns M1/M2 (CH4/CH5).
+    j.key("servos").open('{').key("outputs").open('[');
+    for (int i = 1; i <= 4; i++) j.open('{').key("id").vint(i).key("enabled").vbool(false).close('}');
+    j.close(']').close('}');
   }
   if (want("gps")) {
     j.key("gps").open('{').key("baud").vint(GPS_BAUD).key("rateHz").vint(GPS_RATE_HZ)
@@ -433,6 +449,14 @@ void command(const char* js) {
   else if (!strcmp(cmd, "findme")) { jsonStr(js, "state", st, sizeof st); c.cmd = CMD_FINDME; c.arg = strcmp(st, "off") ? 1 : 0; }
   else if (!strcmp(cmd, "sim_flight")) { c.cmd = CMD_SIM_START; c.key = DANGER_KEY; }
   else if (!strcmp(cmd, "ping")) c.cmd = CMD_PING;
+  else if (!strcmp(cmd, "rail") || !strcmp(cmd, "output")) {
+    long ch = 0;
+    jsonNum(js, "rail", ch) || jsonNum(js, "id", ch);
+    jsonStr(js, "state", st, sizeof st);
+    bool on = !strcmp(st, "on") || (!strcmp(st, "toggle") && !pdb::get(ch));
+    c.cmd = CMD_OUTPUT;
+    c.arg = (ch & 0xFF) | (on ? 0x100 : 0);
+  }
   else if (!strcmp(cmd, "calibrate_acc")) {
     flightCmd = false;
     if (R.fc.state() == FlightState::PAD || R.fc.state() == FlightState::CALIBRATING) {
@@ -475,8 +499,23 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
     case STATUS: status(j); return replyJson(cmd, j);
     case DOWNLINK: downlink(j); return replyJson(cmd, j);
     case CONFIG_GET: config(j, (const char*)s_rx); return replyJson(cmd, j);
-    case CONFIG_SET:
+    case CONFIG_SET: {
+      // Only the power board channels are editable here (names, power-up, recording).
+      char section[16] = "";
+      jsonStr((const char*)s_rx, "section", section, sizeof section);
+      if (!PDB_ENABLED || strcmp(section, "power")) return replyText(cmd, READ_ONLY, true);
+      const char* data = jsonFind((const char*)s_rx, "data");
+      char err[64] = "";
+      if (!data || !pdb::applyRailsJson(data, err, sizeof err)) return replyText(cmd, err[0] ? err : "bad power section", true);
+      j.open('{').key("ok").vbool(true).close('}');
+      return replyJson(cmd, j);
+    }
     case CONFIG_SAVE:
+      if (!PDB_ENABLED) return replyText(cmd, READ_ONLY, true);
+      if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
+      if (!pdb::save()) return replyText(cmd, "saving to the FC's flash failed", true);
+      j.open('{').key("ok").vbool(true).close('}');
+      return replyJson(cmd, j);
     case CONFIG_DEFAULTS: return replyText(cmd, READ_ONLY, true);
     case COMMAND: return command((const char*)s_rx);
     case LOG_LIST: logList(j); return replyJson(cmd, j);

@@ -55,6 +55,34 @@ Or flash from the browser: `cd ../web && npm run firmware:release`, then the **F
 
 The receiver can move to T1/R1, T2/R2 or T3/R3 and the air unit to T1/R1 or the DJI plug: `RX_UART` / `OSD_UART` in `config.h`. The motor-pad map was read out of this board's own Betaflight config.
 
+## Power distribution board (ESC connector)
+
+`PDB_ENABLED` in `config.h` (default on) drives the rocket power board (rev A) through the 8-pin ESC connector (`src/pdb.cpp`):
+
+| ESC pin | FC pad | MCU | Board channel | Default |
+|---|---|---|---|---|
+| 6 | M4 | PB1 | CH1 (J10) | **Video TX**, on at power-up |
+| 7 | Curr | PC2 | CH2 (J20) | Output 2, off |
+| 8 | R8 | PE0 | CH3 (J30) | **DVR**, on while recording |
+| 3 | M1 | PB4 | CH4 (J40) | Output 4, off |
+| 4 | M2 | PB5 | CH5 (J50) | Output 5, off |
+| 5 | M3 | PB0 | CH6 PYRO | held LOW, never driven |
+
+- **First thing at boot:** all six pins are driven low.
+- **Pins are reserved for the board:** the I/O core can't use them, and there's no PWM or servo output anywhere.
+- **Current sensing is off,** because the Curr pin is CH2.
+- **Saved on the FC:** names, short labels, power-up state and "on while recording" are edited in the configurator's Power tab and kept in the last sector of the MCU's flash (`src/settings_store.cpp`). They survive firmware updates; a full chip erase clears them.
+- **Switching:** Power tab, the Ground station power widget, or the radio command `CMD_OUTPUT` (11).
+
+**Recording.** Starting or stopping recording (on arm, or with the Record command) switches the "on while recording" channels, and the DJI air unit records while the FC reports ARMED to it. Each step is reported as an event, which goes over LoRa and appears on the ground radio's Events page:
+- `REC ON DVR + AIR UNIT`
+- `REC ON DVR, NO AIR UNIT`
+- `REC FAIL: NO DVR, AIR UNIT OFF`
+- `REC WARN: AIR UNIT LOST` and `REC: AIR UNIT ONLINE` while recording
+- `REC OFF`
+
+If nothing could record, the Record command is refused with `NO DVR/AIR UNIT`. The status frame carries a recording bit and each channel's state.
+
 ## Radio link
 
 `LINK_MODE` in `config.h` picks what is on the link UART:

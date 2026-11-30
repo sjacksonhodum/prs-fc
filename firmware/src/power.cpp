@@ -22,7 +22,11 @@ void poll(PowerState& p) {
     s_lastMs = now;
 
     float v = analogRead(VBAT_ADC_PIN) * (3.3f / 4095.0f) * VBAT_SCALE;
+#if PDB_ENABLED
+    float iv = CURRENT_OFFSET_V;   // the Curr pin drives power-board CH2: no current sensing
+#else
     float iv = analogRead(CURR_ADC_PIN) * (3.3f / 4095.0f);
+#endif
     float i = (iv - CURRENT_OFFSET_V) * CURRENT_SCALE_A_PER_V;
     if (i < 0) i = 0;
     // On USB power only (no battery) the current sensor is unpowered and

@@ -12,6 +12,7 @@ import { GS_COMMANDS } from '../shared/lora.js';
 import { haversine, tiltDeg } from '../shared/osd.js';
 
 const SRC = { usb: 'USB', lora: 'LoRa', elrs: 'ELRS' };
+const PDB_KEY = 'prs.pdbRails';
 
 // Direction the nose leans, 0 = north, 90 = east (body Z = nose, world ENU).
 // Yaw comes from the gyros (no magnetometer), so it is relative to how the
@@ -251,8 +252,29 @@ export const WIDGETS = {
       const ms = [liveMetric('Battery', 'vbat', (v) => v.toFixed(2), 'V'), liveMetric('Current', 'current', (v) => v.toFixed(2), 'A'), liveMetric('Used', 'mah', (v) => v.toFixed(0), 'mAh')];
       const rails = h('div', { class: 'small', style: { marginTop: '8px', display: 'flex', gap: '12px', flexWrap: 'wrap' } });
       el.append(h('div', { class: 'metrics' }, ms), rails);
+      let last = '';
       api.onState((gs) => {
         ms.forEach((m) => m.paint(gs));
+        // Power board (Foxeer firmware): the five channels, their state over
+        // USB or LoRa, click to switch. Names are remembered for LoRa-only use.
+        let pdb = api.fc.config?.power?.pdb ? api.fc.config.power.rails : null;
+        if (pdb) localStorage.setItem(PDB_KEY, JSON.stringify(pdb.map(({ id, name, short, record }) => ({ id, name, short, record }))));
+        else pdb = JSON.parse(localStorage.getItem(PDB_KEY) || 'null');
+        const outs = gs.state.outputs || (gs.state.rails && gs.src.rails === 'usb' ? gs.state.rails.slice(0, 5).map((v) => v === 2) : null);
+        if (pdb && outs) {
+          const key = JSON.stringify([outs, gs.state.recording, pdb.map((x) => x.name)]);
+          if (key === last) return;
+          last = key;
+          return fill(rails,
+            h('span', { class: ['chip', gs.state.recording ? 'chip-rec' : 'muted'], title: 'Recording (DVR channels + DJI air unit)' }, gs.state.recording ? '● REC' : 'Not recording'),
+            pdb.map((x) => {
+              const on = !!outs[x.id - 1];
+              const b = h('button', { type: 'button', class: ['chip-toggle', on && 'on'], title: `${x.name}: ${on ? 'on' : 'off'}${x.record ? ' · on while recording' : ''}. Click to switch ${on ? 'off' : 'on'}.` }, x.name);
+              b.onclick = () => api.gs.send('output', x.id | (on ? 0 : 0x100), `${x.name} ${on ? 'off' : 'on'}`).catch((e) => toast(e.message, 'error'));
+              return b;
+            }));
+        }
+        last = '';
         const r = gs.state.rails;
         const cfg = api.fc.config?.power.rails;
         if (!r || !cfg) return fill(rails, h('span', { class: 'muted' }, 'Rail states need the USB or LoRa link'));

@@ -45,6 +45,7 @@ SEVERITY = ["INFO", "WARN", "CRIT"]
 CMD_PING, CMD_ZERO_BARO, CMD_LOG_START, CMD_LOG_STOP, CMD_FINDME = 1, 2, 3, 4, 5
 CMD_ERASE_LOG, CMD_REBOOT, CMD_ARM, CMD_SIM_START = 6, 7, 8, 9
 CMD_RECORD = 10   # arg 1 = start recording, 0 = stop
+CMD_OUTPUT = 11   # power board output: arg = channel 1..5 | 0x100 for on
 
 EVENT_CODES = {
     1: "BOOT", 2: "CALIBRATED", 3: "LAUNCH", 4: "BURNOUT", 5: "APOGEE", 6: "LANDED",

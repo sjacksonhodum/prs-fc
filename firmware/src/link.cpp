@@ -5,6 +5,8 @@
 #include "state.h"
 #include "bytes.h"
 #include "flashlog.h"
+#include "io_core.h"
+#include "pdb.h"
 #include <math.h>
 
 using namespace proto;
@@ -316,6 +318,7 @@ static size_t buildFrame(Slot s, crsf::FrameBuilder& b) {
         t.gps_unix = g.unix;
         t.apogee_time_ds = sat_u16(fc.apogeeTimeMs() / 100.0f);
         t.flight_time_ds = sat_u16(fc.flightTimeMs(now) / 100.0f);
+        t.io = (io::recording() ? 1 : 0) | (uint8_t)(pdb::mask() << 1);
         uint8_t pl[crsf::MAX_PAYLOAD];
         size_t pn = encodeStatus(t, pl, sizeof pl);
         b.begin(crsf::T_CUSTOM);

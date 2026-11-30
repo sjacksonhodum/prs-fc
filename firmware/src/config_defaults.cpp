@@ -10,13 +10,12 @@ void prsDefaultIoConfig(IoConfig& c) {
   c = IoConfig();
   // Output 1: "Fan", disabled until a pad is chosen.
   c.outputs[0].enabled = false;
-  // Input 1: camera / DVR status LED on motor pad M3.
-  c.inputs[0].enabled = true;
-  strncpy(c.inputs[0].pin, PRS_PADS[2].pin, sizeof(c.inputs[0].pin) - 1);
+  // M1-M4 belong to the power board (src/pdb.h; M3 is its pyro channel), so
+  // no I/O-core input or DVR trigger defaults to a motor pad. The DVR is
+  // powered by a power-board channel that follows recording instead.
+  c.inputs[0].enabled = false;
   c.inputs[0].pull = Pull::Down;
   c.inputs[0].stretchMs = 40;
-  // DVR trigger on M4, off by default.
-  strncpy(c.dvr.pin, PRS_PADS[3].pin, sizeof(c.dvr.pin) - 1);
   // NeoPixels: four status LEDs on the LED pad (v1 layout). Off by default on
   // the Foxeer H743: the bit-banged NeoPixel driver masks interrupts while it
   // shifts data out, and at 420 kbaud that drops bytes from the ELRS receiver.

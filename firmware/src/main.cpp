@@ -33,6 +33,7 @@
 #include "sim.h"
 #include "io_core.h"
 #include "msp_host.h"
+#include "pdb.h"
 
 using namespace proto;
 
@@ -137,7 +138,19 @@ bool runCommand(const CommandMsg& c, const char* src) {
     case CMD_LOG_START: R.forceLog = true; break;
     case CMD_LOG_STOP: R.forceLog = false; break;
     case CMD_FINDME: R.findMe = c.arg != 0; break;
-    case CMD_RECORD: io::setRecording(c.arg != 0); break;
+    case CMD_RECORD:
+        // Nothing would record: no power-board channel follows recording and
+        // the DJI air unit isn't talking to us (off, or its VTX channel is off).
+        if (c.arg && !(PDB_ENABLED && pdb::recordChannels()) && !osd::linked()) { ok = false; why = "NO DVR/AIR UNIT"; break; }
+        io::setRecording(c.arg != 0);
+        break;
+    case CMD_OUTPUT: {
+        int ch = c.arg & 0xFF;
+        if (!PDB_ENABLED || ch < 1 || ch > pdb::N) { ok = false; why = "NO SUCH OUTPUT"; break; }
+        pdb::set(ch, (c.arg & 0x100) != 0);
+        postEvent(EV_INFO, SEV_INFO, ch, "%s %s", pdb::channel(ch).shortName, pdb::get(ch) ? "ON" : "OFF");
+        break;
+    }
     case CMD_ARM:
         // Arm only on the pad; disarm anywhere on the ground (incl. after landing).
         if (c.arg != 0 && st != FlightState::PAD) { ok = false; why = "NOT ON PAD"; break; }
@@ -194,6 +207,43 @@ static void onLinkCommand(const CommandMsg& c) {
     lastCmd = c.cmd;
     lastMs = now;
     runCommand(c, "RADIO");
+}
+
+// -------------------------------------------------------------- recording
+// Recording = the power-board channels marked "on while recording" (DVR,
+// cameras) + the DJI air unit, which records while we report ARMED to it.
+// Every start / stop and every problem goes out as an event, so the ground
+// station (and the radio OLED) say whether it's recording and if not, why.
+static bool s_recAir = false;          // air unit linked, as last reported
+static uint32_t s_airChangeMs = 0;
+
+static void onRecording(bool on) {
+#if PDB_ENABLED
+    pdb::onRecording(on);
+#endif
+    if (!on) { postEvent(EV_INFO, SEV_INFO, 0, "REC OFF"); return; }
+    char list[24] = "";
+#if PDB_ENABLED
+    pdb::recordList(list, sizeof list);
+#endif
+    s_recAir = osd::linked();
+    s_airChangeMs = millis();
+    if (!list[0] && !s_recAir) postEvent(EV_INFO, SEV_WARN, 1, "REC FAIL: NO DVR, AIR UNIT OFF");
+    else if (!s_recAir) postEvent(EV_INFO, SEV_WARN, 1, "REC ON %s, NO AIR UNIT", list);
+    else if (list[0]) postEvent(EV_INFO, SEV_INFO, 1, "REC ON %s + AIR UNIT", list);
+    else postEvent(EV_INFO, SEV_INFO, 1, "REC ON AIR UNIT");
+}
+
+// While recording: tell the ground when the air unit drops out or comes back
+// (2 s debounce), e.g. its VTX channel switched off or a loose MSP wire.
+static void serviceRecording(uint32_t now) {
+    if (!io::recording()) return;
+    bool air = osd::linked();
+    if (air == s_recAir) { s_airChangeMs = now; return; }
+    if (now - s_airChangeMs < 2000) return;
+    s_recAir = air;
+    if (air) postEvent(EV_INFO, SEV_INFO, 1, "REC: AIR UNIT ONLINE");
+    else postEvent(EV_INFO, SEV_WARN, 1, "REC WARN: AIR UNIT LOST");
 }
 
 // ---------------------------------------------------------------- sensors
@@ -337,6 +387,9 @@ static void serviceSim() {
 // =================================================================== setup
 void setup() {
     sys::earlyInit();
+#if PDB_ENABLED
+    pdb::earlyInit();                      // power board: every channel and the pyro pin LOW at once
+#endif
     sys::watchdogBegin(4000);              // generous during init
     R.resetReason = sys::resetReason();
     R.bootCount = sys::bootCount();
@@ -366,6 +419,10 @@ void setup() {
     osd::begin();
     logger::begin();
     io::begin();
+#if PDB_ENABLED
+    pdb::begin();                          // saved names, power-up states (VTX on)
+#endif
+    io::onRecordingChange(onRecording);
 
     // Rebooted in the air? (watchdog / brown-out / ESD) -> resume the flight.
     FlightComputer::Snapshot snap;
@@ -407,6 +464,7 @@ void loop() {
     serviceSnapshot();
     serviceSim();
     io::poll(now);
+    serviceRecording(now);
 
     link::poll();
     R.osdLink = osd::linked();

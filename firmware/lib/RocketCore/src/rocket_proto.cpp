@@ -72,11 +72,12 @@ size_t encodeStatus(const StatusTelemetry& t, uint8_t* out, size_t cap) {
     w.u32(t.gps_unix);
     w.u16(t.apogee_time_ds);
     w.u16(t.flight_time_ds);
+    w.u8(t.io);
     return w.overflow() ? 0 : w.size();
 }
 
 bool decodeStatus(const uint8_t* p, size_t n, StatusTelemetry& t) {
-    if (n < STATUS_SIZE || p[0] != SUB_STATUS) return false;
+    if (n < STATUS_SIZE_V1 || p[0] != SUB_STATUS) return false;
     ByteReader r(p + 1, n - 1);
     t.seq = r.u8();
     t.t_ms = r.u32();
@@ -104,6 +105,7 @@ bool decodeStatus(const uint8_t* p, size_t n, StatusTelemetry& t) {
     t.gps_unix = r.u32();
     t.apogee_time_ds = r.u16();
     t.flight_time_ds = r.u16();
+    t.io = n >= STATUS_SIZE ? r.u8() : 0;
     return !r.underflow();
 }
 

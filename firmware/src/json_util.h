@@ -28,7 +28,10 @@ inline bool jsonStr(const char* js, const char* key, char* out, size_t cap) {
   const char* v = jsonFind(js, key);
   if (!v || *v != '"' || !cap) return false;
   size_t n = 0;
-  for (v++; *v && *v != '"' && n + 1 < cap; v++) out[n++] = *v;
+  for (v++; *v && *v != '"' && n + 1 < cap; v++) {
+    if (*v == '\\' && v[1]) v++;      // \" and \\ : take the escaped character
+    out[n++] = *v;
+  }
   out[n] = 0;
   return true;
 }

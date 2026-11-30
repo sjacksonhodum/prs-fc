@@ -19,7 +19,7 @@ const { PHASE, SENSOR, FLAG } = await web('shared/constants.js');
 const out = execFileSync(path.join(here, 'msp_host_test'), { encoding: 'utf8' });
 const replies = {};
 const lines = {};
-for (const line of out.trim().split('\n')) {
+for (const line of out.trim().split('\n').filter((l) => !/^(pdb_boot|ran_cmd) /.test(l))) {
   const [label, hex = ''] = line.split(' ');
   lines[label] = hex;
   const frames = [];
@@ -108,6 +108,29 @@ ok('CONFIG_SET refused with a reason (settings are compiled in)');
 assert.match(decodeText(one('cli').payload), /PRS-FC console got 'version'/);
 assert.equal(decodeText(one('radio_pt').payload), '# OK @PRS CFG?\n');
 ok('RADIO_PT: bytes reach the LoRa radio, its reply comes back');
+
+// Power board (src/pdb.cpp, real code with stubbed GPIO)
+assert.match(out, /^pdb_boot 2 1$/m, 'at power-up only CH1 (VTX, PB1) is on; PB0 (pyro) stays low');
+assert.deepEqual(info.writableSections, ['power']);
+const rails0 = cfg.power.rails;
+assert.deepEqual(rails0.map((r) => [r.id, r.name, r.short, r.pin, r.boot, r.record]), [
+  [1, 'Video TX', 'VTX', 'PB1', 'on', false], [2, 'Output 2', 'OUT2', 'PC2', 'off', false], [3, 'DVR', 'DVR', 'PE0', 'off', true],
+  [4, 'Output 4', 'OUT4', 'PB4', 'off', false], [5, 'Output 5', 'OUT5', 'PB5', 'off', false]]);
+assert.equal(cfg.power.pdb, true);
+assert.equal(cfg.power.currentSensor, false);
+assert.ok(cfg.servos.outputs.every((o) => !o.enabled), 'no servos');
+assert.deepEqual(json('cfg_set_power'), { ok: true });
+assert.deepEqual(json('cfg_save'), { ok: true });
+const saved = json('config_power').power.rails;
+assert.equal(saved[1].name, 'Nose cam _A_', 'quotes cleaned out of names');
+assert.equal(saved[1].short, 'NCAM', 'short label cut to 4');
+assert.equal(saved[1].record, true);
+assert.equal(saved[1].pin, 'PC2', 'pins are fixed by the board, not taken from the request');
+assert.equal(saved[0].name, 'VTX');
+assert.equal(saved[2].name, 'DVR', 'channels not in the request keep their settings');
+assert.match(out, /ran_cmd 11\n/, 'rail command -> CMD_OUTPUT');
+assert.equal(one('cfg_set_other').dir, DIR_ERROR, 'other sections stay compiled in');
+ok('power board: defaults, names / power-up / recording saved on the FC, fixed pins, rail command');
 assert.equal(one('unknown').dir, DIR_ERROR);
 assert.equal(one('stream_set').payload.length, 0);
 ok('CLI, unknown command error, STREAM_SET');

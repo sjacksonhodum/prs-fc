@@ -24,6 +24,7 @@ static Program g_programs[PROG_MAX];
 static bool g_recording = false;
 static uint32_t g_recStartMs = 0;
 static bool g_wasArmed = false, g_wasLink = false;
+static void (*g_onRec)(bool) = nullptr;
 
 static void onDvrEdge(bool started) { g_prog.emit(started ? Ev::DvrStart : Ev::DvrStop, 0, millis(), g_sys); }
 static int readInput(uint8_t id) { return gpio_in::shown(id, millis()) ? 1 : 0; }
@@ -86,8 +87,11 @@ void setRecording(bool on) {
   g_recording = on;
   g_recStartMs = millis();
   g_sys.recording = on;
+  if (g_onRec) g_onRec(on);
   emit(on ? Ev::RecordStart : Ev::RecordStop);
 }
+
+void onRecordingChange(void (*fn)(bool)) { g_onRec = fn; }
 
 uint8_t inputMask() { return g_sys.inputs; }
 uint8_t outputMask() { return gpio_out::mask(); }

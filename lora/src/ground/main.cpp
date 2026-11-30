@@ -236,7 +236,8 @@ static void drawFlight() {
         if (s.flight_time_ds) oledRight(4, "T+%.1f", s.flight_time_ds / 10.0f);
         oledText(0, 5, "GPS %u", s.sats);
         oledText(42, 5, "%.2fV", f.vbat_mv / 1000.0f);
-        oledRight(5, "%s", (f.flags & proto::F_LOGGING) ? "LOG" : "");
+        // REC (video: DVR channel / air unit) wins over LOG (the FC's flash log)
+        oledRight(5, "%s", (s.io & 1) ? "REC" : (f.flags & proto::F_LOGGING) ? "LOG" : "");
     } else {
         oledText(0, 5, "%.2fV", f.vbat_mv / 1000.0f);
     }

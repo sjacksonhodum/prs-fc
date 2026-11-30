@@ -121,7 +121,8 @@ function mount(id) {
     const bar = issueBar(tab.issueTabs || tab.id, ctx);
     const head = page.querySelector('.page-h');
     head ? head.after(bar) : page.prepend(bar);
-    if (fc.readOnly && !tab.offline) bar.after(readOnlyNotice());
+    const writableTab = [].concat(tab.section || []).some((x) => fc.canWrite(x));
+    if (fc.readOnly && !tab.offline && !writableTab) bar.after(readOnlyNotice());
   } catch (e) {
     console.error(e);
     page.append(h('div', { class: 'notice notice-err' }, `This tab failed to load: ${e.message}`));
@@ -137,7 +138,7 @@ function readOnlyNotice() {
   return h('div', { class: 'notice', style: { marginBottom: '12px' } }, icon('warn'),
     h('span', h('b', `${fc.info?.boardLabel || 'Foxeer H743'} firmware: `),
       'settings are compiled in (firmware/include/config.h), so changes made here are not saved to the board. ',
-      'Live data, commands, logs and the CLI work. Pyro channels, power rails, servos and VTX control are not implemented in this firmware yet.'));
+      'Live data, commands, logs and the CLI work. The power board channels (Power tab) are saved to the FC. Pyro deployment, servos and VTX control are not implemented in this firmware.'));
 }
 
 // ---------------------------------------------------------------- welcome
@@ -226,9 +227,13 @@ function updateSavebar() {
   const n = fc.dirty.size;
   savebar.classList.toggle('show', n > 0);
   // Foxeer firmware: settings are compiled in, so there is nothing to save to.
-  saveBtn.hidden = fc.readOnly;
-  if (fc.readOnly) fill(savebarText, 'Changed here only (', h('b', [...fc.dirty].join(', ')), '). This firmware takes settings from firmware/include/config.h.');
-  else fill(savebarText, 'Unsaved changes in ', h('b', [...fc.dirty].join(', ')));
+  const savable = [...fc.dirty].filter((s) => fc.canWrite(s));
+  const local = [...fc.dirty].filter((s) => !fc.canWrite(s));
+  saveBtn.hidden = !savable.length;
+  if (!fc.readOnly) fill(savebarText, 'Unsaved changes in ', h('b', [...fc.dirty].join(', ')));
+  else fill(savebarText,
+    savable.length ? ['Unsaved changes in ', h('b', savable.join(', ')), '. '] : '',
+    local.length ? ['Changed here only (', h('b', local.join(', ')), '): this firmware takes those from firmware/include/config.h.'] : '');
 }
 
 window.addEventListener('beforeunload', (e) => {
