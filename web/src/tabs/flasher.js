@@ -5,7 +5,7 @@ import { toast, confirmDialog } from '../ui/toast.js';
 import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
-import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, FcRadioTransport, radioEstimate, RADIO_PRESETS } from '../flasher/esp.js';
+import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, FcRadioTransport, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
 // LoRa radios (Heltec V3, ESP32-S3 over Web Serial). `target` matches
@@ -316,9 +316,9 @@ function mountEsp(root, device, fc, ctx) {
     ? panel('Wiring in the rocket', {},
       h('ol', { class: 'steps small' },
         h('li', 'Screw the antenna on before powering the board. Transmitting without one can damage the radio.'),
-        h('li', 'Heltec pin 7 (TX) → FC R7, Heltec pin 6 (RX) → FC T7 (the link UART, RX_UART in firmware/include/config.h).'),
+        h('li', 'Recommended: Heltec pin 7 → FC R7, Heltec pin 6 → FC T7 (the link UART, RX_UART in firmware/include/config.h). The pins labelled TX/RX also work (TX → R7, RX → T7), but then the Heltec\'s USB-C can\'t flash while the FC is wired: update through the flight computer.'),
         h('li', 'Heltec 5V → FC 5V pad, GND → GND. Turn the OLED off with the PRG button if you like; it does not matter for the radio.'),
-        h('li', 'The OLED shows "FC OK" once frames arrive, and "GND -80dBm LQ100%" once the ground radio is heard.')))
+        h('li', 'The OLED shows "FC OK … 6/7" (or "TXRX") once frames arrive, and "GND -80dBm LQ100%" once the ground radio is heard.')))
     : panel('Using the ground radio', {},
       h('ol', { class: 'steps small' },
         h('li', 'Screw the antenna on, then plug the board into this PC.'),
@@ -453,7 +453,7 @@ function radioSettingsPanel(device, fc, via) {
       else {
         const port = espPort && !espPort.readable ? espPort : await navigator.serial.requestPort();
         espPort = port;
-        con = new RadioConsole(new SerialRadioTransport(port));
+        con = new RadioConsole(new SerialRadioTransport(port, device === 'heltec_rocket' ? ROCKET_RADIO_BAUD : RADIO_BAUD));
       }
       await con.open();
       text(status, 'Connected, asking the radio…');

@@ -2,7 +2,8 @@
 // radios' settings console (lora/src/common/settings.h).
 import { loraAirtimeMs } from '../shared/lora.js';
 
-export const RADIO_BAUD = 460800;
+export const RADIO_BAUD = 460800;          // ground radio USB
+export const ROCKET_RADIO_BAUD = 230400;   // rocket radio USB = its FC link speed (it may share those pins with the FC)
 
 // Built images (lora/version.py) are merged: bootloader at 0x0, partition
 // table at 0x8000, app at 0x10000. A plain app image goes to 0x10000.
@@ -65,9 +66,9 @@ export function cfgLine(s) {
 // Two ways to reach a radio's console: its own USB port, or (rocket radio,
 // installed) through the flight computer's USB with MSP RADIO_PT.
 export class SerialRadioTransport {
-  constructor(port) { this.port = port; this.label = 'Heltec USB'; }
+  constructor(port, baudRate = RADIO_BAUD) { this.port = port; this.baudRate = baudRate; this.label = 'Heltec USB'; }
   async open(onBytes) {
-    await this.port.open({ baudRate: RADIO_BAUD });
+    await this.port.open({ baudRate: this.baudRate });
     // Release DTR/RTS so the auto-reset circuit leaves the ESP32 running.
     try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
     this.writer = this.port.writable.getWriter();

@@ -21,10 +21,13 @@
 #define PIN_LED        35      // white LED, active high
 #define PIN_BUTTON     0       // PRG button, active low
 
-// Rocket unit: UART to the flight controller, on the header pins labelled 6 and 7.
+// Rocket unit: UART to the flight controller. Recommended: header pins 6 and 7
 //   Heltec 7 (TX) -> FC R<n>     Heltec 6 (RX) <- FC T<n>     5V and GND from the FC
+// The pins labelled TX/RX (UART0, also the USB chip) work too: the rocket
+// radio runs that port at LINK_BAUD and listens to both. Wired that way, the
+// Heltec's USB can't flash while the FC is connected: update through the FC.
 #define PIN_FC_RX      6
 #define PIN_FC_TX      7
 
-#define USB_BAUD       460800  // USB serial (configurator Ground station + settings)
+#define USB_BAUD       460800  // ground radio USB serial (rocket radio: LINK_BAUD)
 #define LINK_BAUD      230400  // FC link (firmware/include/config.h LORA_BAUD)

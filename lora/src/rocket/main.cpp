@@ -23,8 +23,6 @@
 #include "crsf.h"
 #include "rocket_proto.h"
 
-static HardwareSerial& FC = Serial1;
-static crsf::Parser fcParser;
 static RocketView view;
 
 // ---- outgoing frame queue
@@ -80,6 +78,29 @@ static float upRssi = 0, upSnr = 0;
 static uint32_t fcFrames = 0, lastFcMs = 0, fcBytesSec = 0, fcBytesAcc = 0, fcRateMs = 0;
 static uint32_t txRatePk = 0, txRateAcc = 0;
 
+// The FC may be wired to pins 6/7 (Serial1, recommended) or to the pins
+// labelled TX/RX (UART0, shared with the USB chip). Both are read the same
+// way: CRSF frames, "@PRS " passthrough lines, and typed console lines.
+// Both run at LINK_BAUD. Output for the FC goes to whichever port it is on.
+struct Port {
+    Port(HardwareSerial* ser, const char* n) : s(ser), name(n) {}
+    HardwareSerial* s;
+    const char* name;
+    crsf::Parser parser;
+    char line[1200];
+    size_t ln = 0;
+    bool junk = false;          // current line had non-printable bytes
+    uint32_t lastFcMs = 0;      // last CRSF frame or passthrough line from the FC here
+};
+static Port ports[2] = {Port(&Serial1, "pins 6/7"), Port(&Serial, "TX/RX pins")};
+
+static bool fcOn(const Port& p) { return p.lastFcMs && millis() - p.lastFcMs < 3000; }
+static void toFc(const uint8_t* b, size_t n) {
+    bool any = false;
+    for (Port& p : ports) if (fcOn(p)) { p.s->write(b, n); any = true; }
+    if (!any) Serial1.write(b, n);    // nothing heard yet: the recommended wiring
+}
+
 static uint8_t upLq() {
     uint32_t now = millis();
     int n = 0;
@@ -109,12 +130,14 @@ static void sendRadioStatus() {
     b.begin(crsf::T_CUSTOM);
     b.bytes(pl, pn);
     size_t n = b.finish();
-    if (n && FC.availableForWrite() >= (int)n) FC.write(b.data(), n);
+    if (n) toFc(b.data(), n);
 }
 
 static void startTx() {
     uint32_t now = millis();
-    txWindow = (txPackets % 2 == 0) || now < fastWindowsUntil;
+    // Listen after every second packet, after every packet for 3 s once the
+    // ground spoke, and after every idle beacon (no FC data: nothing to lose).
+    txWindow = (txPackets % 2 == 0) || now < fastWindowsUntil || qCount == 0;
     size_t n = 0;
     txBuf[n++] = S.net;
     txBuf[n++] = air::flags(txWindow ? air::F_WINDOW : 0);
@@ -152,7 +175,7 @@ static void handleUplink() {
     upPackets++;
     lastUpMs = now;
     if (len > air::HDR) {
-        FC.write(rxBuf + air::HDR, len - air::HDR);   // commands, straight to the FC
+        toFc(rxBuf + air::HDR, len - air::HDR);       // commands, straight to the FC
         fastWindowsUntil = now + 3000;                 // follow-ups (retries, more commands) get through quickly
     }
 }
@@ -202,79 +225,61 @@ static void radioPoll() {
 
 static uint32_t ptQuietUntil = 0;     // no RadioStatus frames while a passthrough session talks
 
-static void fcLine(const char* line) {
+static void portLine(Port& pt, const char* line) {
+    bool pass = !strncmp(line, "@PRS ", 5);
+    if (pass) { ptQuietUntil = millis() + 5000; pt.lastFcMs = millis(); }
+    Print& out = *pt.s;
     bool changed;
-    ptQuietUntil = millis() + 5000;
-    if (consoleLine(line, FC, changed)) {
+    if (consoleLine(line, out, changed)) {
         if (changed) {
             rs = RS::IDLE;
-            prsradio::begin();
+            int st = prsradio::begin();
+            if (st) out.printf("# radio init failed (%d)\n", st);
         }
-    } else {
-        FC.print("# unknown command\n");
+    } else if (!strcmp(line, "STAT?")) {
+        out.printf("# rocket tx=%lu q=%d drop=%lu fc=%lu up=%lu up_rssi=%.0f up_snr=%.1f lq=%u budget=%u fc_on=%s\n",
+                   (unsigned long)txPackets, qCount, (unsigned long)dropped, (unsigned long)fcFrames,
+                   (unsigned long)upPackets, upRssi, upSnr, upLq(), budgetBps(),
+                   fcOn(ports[0]) ? ports[0].name : fcOn(ports[1]) ? ports[1].name : "none");
+    } else if (pass) {
+        out.print("# unknown command\n");
+    } else if (isalpha((unsigned char)line[0]) && strlen(line) < 40) {
+        out.print("# commands: CFG?  CFG f=915.000 sf=8 bw=500 cr=5 p=22 net=1  CFG defaults  STAT?  ID?\n");
+    }
+}
+
+static void portPoll(Port& pt) {
+    int budget = 1200;
+    while (pt.s->available() && budget--) {
+        uint8_t b = pt.s->read();
+        fcBytesAcc++;
+        // Text lines: printable ASCII only, so binary telemetry never makes one.
+        if (b == '\n') {
+            pt.line[pt.ln] = 0;
+            if (pt.ln && !pt.junk) portLine(pt, pt.line);
+            pt.ln = 0;
+            pt.junk = false;
+        } else if (b == '\r') {
+        } else if (b >= 0x20 && b < 0x7f && pt.ln < sizeof pt.line - 1) {
+            pt.line[pt.ln++] = (char)b;
+        } else {
+            pt.junk = true;
+        }
+        if (pt.parser.feed(b)) {
+            uint8_t type = pt.parser.type();
+            const uint8_t* p = pt.parser.payload();
+            size_t n = pt.parser.payloadLen();
+            fcFrames++;
+            lastFcMs = pt.lastFcMs = millis();
+            view.feed(type, p, n);
+            bool ev = type == crsf::T_CUSTOM && n && p[0] == proto::SUB_EVENT;
+            qPush(pt.parser.frame(), pt.parser.frameLen(), ev);
+        }
     }
 }
 
 static void fcPoll() {
-    static char line[1200];
-    static size_t ln = 0;
-    int budget = 1200;
-    while (FC.available() && budget--) {
-        uint8_t b = FC.read();
-        fcBytesAcc++;
-        // Passthrough text lines next to the CRSF frames. A line must start
-        // with "@PRS " and be printable ASCII, so telemetry bytes that happen
-        // to look like '@' never start one.
-        static const char PFX[] = "@PRS ";
-        if (b == '\n' && ln >= 5) {
-            line[ln] = 0;
-            ln = 0;
-            fcLine(line);
-        } else if (b == '\r') {
-        } else if (ln < 5 ? b == (uint8_t)PFX[ln] : (b >= 0x20 && b < 0x7f && ln < sizeof line - 1)) {
-            line[ln++] = (char)b;
-        } else {
-            ln = b == '@' ? 1 : 0;
-            if (ln) line[0] = '@';
-        }
-        if (fcParser.feed(b)) {
-            fcFrames++;
-            lastFcMs = millis();
-            uint8_t type = fcParser.type();
-            const uint8_t* p = fcParser.payload();
-            size_t n = fcParser.payloadLen();
-            view.feed(type, p, n);
-            bool ev = type == crsf::T_CUSTOM && n && p[0] == proto::SUB_EVENT;
-            qPush(fcParser.frame(), fcParser.frameLen(), ev);
-        }
-    }
-}
-
-// ---- USB console
-static void usbPoll() {
-    static char line[160];
-    static size_t n = 0;
-    while (Serial.available()) {
-        char c = Serial.read();
-        if (c == '\r') continue;
-        if (c != '\n') { if (n < sizeof line - 1) line[n++] = c; continue; }
-        line[n] = 0;
-        n = 0;
-        bool changed;
-        if (consoleLine(line, Serial, changed)) {
-            if (changed) {
-                rs = RS::IDLE;
-                int st = prsradio::begin();
-                if (st) Serial.printf("# radio init failed (%d)\n", st);
-            }
-        } else if (!strcmp(line, "STAT?")) {
-            Serial.printf("# rocket tx=%lu q=%d drop=%lu fc=%lu up=%lu up_rssi=%.0f up_snr=%.1f lq=%u budget=%u\n",
-                          (unsigned long)txPackets, qCount, (unsigned long)dropped, (unsigned long)fcFrames,
-                          (unsigned long)upPackets, upRssi, upSnr, upLq(), budgetBps());
-        } else if (line[0]) {
-            Serial.print("# commands: CFG?  CFG f=915.000 sf=8 bw=500 cr=5 p=22 net=1  CFG defaults  STAT?\n");
-        }
-    }
+    for (Port& p : ports) portPoll(p);
 }
 
 // ---- OLED: bench / pad check. Is the FC talking? Is the ground heard?
@@ -294,7 +299,7 @@ static void draw() {
     bool fcOk = lastFcMs && now - lastFcMs < 1500;
     // FC diagnosis: frames = all good; bytes but no frames = wrong baud (FC
     // not on the LoRa firmware, LINK_MODE / LORA_BAUD); nothing = wiring.
-    if (fcOk) oledText(0, 2, "FC  OK  %lu B/s", (unsigned long)fcBytesSec);
+    if (fcOk) oledText(0, 2, "FC OK %luB/s %s", (unsigned long)fcBytesSec, fcOn(ports[1]) ? "TXRX" : "6/7");
     else if (fcBytesSec) oledText(0, 2, "FC  junk: FC fw/baud?");
     else oledText(0, 2, "FC  silent: wires?");
     oledText(0, 3, "TX  %lu pk/s  q%dB", (unsigned long)txRatePk, (int)qBytes);
@@ -311,10 +316,12 @@ static void draw() {
 }
 
 void setup() {
-    Serial.begin(USB_BAUD);
+    // USB / TX-RX pins and pins 6/7 both at the FC link speed (see Port above)
+    Serial.setRxBufferSize(2048);
+    Serial.begin(LINK_BAUD);
     pinMode(PIN_LED, OUTPUT);
-    FC.setRxBufferSize(2048);
-    FC.begin(LINK_BAUD, SERIAL_8N1, PIN_FC_RX, PIN_FC_TX);
+    Serial1.setRxBufferSize(2048);
+    Serial1.begin(LINK_BAUD, SERIAL_8N1, PIN_FC_RX, PIN_FC_TX);
     oledBegin();
     settingsLoad();
     int st = prsradio::begin();
@@ -327,11 +334,9 @@ void loop() {
     fcPoll();
     if (otaActive()) {           // firmware update in progress: radio quiet, nothing else
         if (rs != RS::IDLE) { radio.standby(); rs = RS::IDLE; }
-        usbPoll();
         return;
     }
     radioPoll();
-    usbPoll();
 
     static uint32_t lastStatusMs = 0;
     if (now - lastStatusMs >= 250 && (int32_t)(now - ptQuietUntil) > 0) { lastStatusMs = now; sendRadioStatus(); }
