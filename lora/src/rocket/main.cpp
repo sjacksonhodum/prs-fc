@@ -95,10 +95,11 @@ struct Port {
 static Port ports[2] = {Port(&Serial1, "pins 6/7"), Port(&Serial, "TX/RX pins")};
 
 static bool fcOn(const Port& p) { return p.lastFcMs && millis() - p.lastFcMs < 3000; }
+// Commands and RadioStatus go out of BOTH TX pins (7 and the labelled TX),
+// so any wiring works, including FC T -> pin 6 with Heltec TX -> FC R.
 static void toFc(const uint8_t* b, size_t n) {
-    bool any = false;
-    for (Port& p : ports) if (fcOn(p)) { p.s->write(b, n); any = true; }
-    if (!any) Serial1.write(b, n);    // nothing heard yet: the recommended wiring
+    for (Port& p : ports)
+        if (p.s->availableForWrite() >= (int)n) p.s->write(b, n);
 }
 
 static uint8_t upLq() {
