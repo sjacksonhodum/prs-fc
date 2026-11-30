@@ -213,6 +213,14 @@ static void drawFlight() {
              (f.flags & proto::F_SIM) ? " SIM" : "");
     drawHeader(st);
     if (!view.haveFast) {
+        // The rocket radio beacons once a second even with no FC data, so
+        // "heard but no data" points at the FC side, not the radio link.
+        if (lastRxMs && millis() - lastRxMs < 3000) {
+            oledText(0, 2, "Rocket radio heard,");
+            oledText(0, 3, "no FC data: check FC");
+            oledText(0, 4, "wiring + LoRa FC fw");
+            return;
+        }
         oledText(0, 2, "Waiting for the rocket");
         oledText(0, 3, "%.1f MHz SF%u BW%g", S.freqMHz, S.sf, S.bwKHz);
         oledText(0, 4, "net %u", S.net);

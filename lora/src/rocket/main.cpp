@@ -292,8 +292,11 @@ static void draw() {
         oledText(0, 1, "%.1f SF%u BW%g %ddBm", S.freqMHz, S.sf, S.bwKHz, S.powerDbm);
     }
     bool fcOk = lastFcMs && now - lastFcMs < 1500;
+    // FC diagnosis: frames = all good; bytes but no frames = wrong baud (FC
+    // not on the LoRa firmware, LINK_MODE / LORA_BAUD); nothing = wiring.
     if (fcOk) oledText(0, 2, "FC  OK  %lu B/s", (unsigned long)fcBytesSec);
-    else oledText(0, 2, "FC  NO DATA (wires?)");
+    else if (fcBytesSec) oledText(0, 2, "FC  junk: FC fw/baud?");
+    else oledText(0, 2, "FC  silent: wires?");
     oledText(0, 3, "TX  %lu pk/s  q%dB", (unsigned long)txRatePk, (int)qBytes);
     if (upLq()) oledText(0, 4, "GND %ddBm LQ%u%%", (int)upRssi, upLq());
     else oledText(0, 4, "GND not heard%s", lastUpMs ? "" : " yet");
