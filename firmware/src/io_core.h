@@ -14,6 +14,8 @@ void emit(Ev e, int32_t p0 = 0);           // flight / link events into the Prog
 
 bool recording();
 void setRecording(bool on);
+// Called on every recording start / stop (main.cpp: power-board channels, report).
+void onRecordingChange(void (*fn)(bool on));
 uint32_t recElapsedMs();
 
 uint8_t inputMask();

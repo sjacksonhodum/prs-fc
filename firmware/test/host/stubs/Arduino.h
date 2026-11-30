@@ -48,3 +48,28 @@ class FakeSerial : public Print {
   explicit operator bool() const { return true; }
 };
 extern FakeSerial Serial;
+
+// ---- STM32 HAL bits used by src/pdb.cpp (GPIO writes are recorded)
+struct GPIO_TypeDef { uint32_t odr = 0; };
+extern GPIO_TypeDef g_gpioB, g_gpioC, g_gpioE;
+#define GPIOB (&g_gpioB)
+#define GPIOC (&g_gpioC)
+#define GPIOE (&g_gpioE)
+#define GPIO_PIN_0 0x0001
+#define GPIO_PIN_1 0x0002
+#define GPIO_PIN_2 0x0004
+#define GPIO_PIN_4 0x0010
+#define GPIO_PIN_5 0x0020
+enum GPIO_PinState { GPIO_PIN_RESET = 0, GPIO_PIN_SET = 1 };
+struct GPIO_InitTypeDef { uint32_t Pin, Mode, Pull, Speed, Alternate; };
+#define GPIO_MODE_OUTPUT_PP 1
+#define GPIO_NOPULL 0
+#define GPIO_SPEED_FREQ_LOW 0
+inline void HAL_GPIO_WritePin(GPIO_TypeDef* p, uint16_t pin, GPIO_PinState s) { if (s) p->odr |= pin; else p->odr &= ~pin; }
+inline void HAL_GPIO_Init(GPIO_TypeDef*, GPIO_InitTypeDef*) {}
+#define __HAL_RCC_GPIOB_CLK_ENABLE() do {} while (0)
+#define __HAL_RCC_GPIOC_CLK_ENABLE() do {} while (0)
+#define __HAL_RCC_GPIOE_CLK_ENABLE() do {} while (0)
+#define SYSCFG_SWITCH_PC2 0
+#define SYSCFG_SWITCH_PC2_CLOSE 0
+inline void HAL_SYSCFG_AnalogSwitchConfig(uint32_t, uint32_t) {}

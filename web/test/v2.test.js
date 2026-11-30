@@ -12,6 +12,7 @@ test('default config has no setup errors', () => {
 
 test('lint catches pin conflicts, missing LoRa UART and offers a fix', () => {
   const c = makeDefaults();
+  c.servos.outputs[0].enabled = true;   // servos are off by default
   c.servos.outputs[0].pin = c.power.rails[0].pin;
   c.telemetry.lora.enabled = true;
   for (const u of c.ports.uarts) if (u.function === 'lora') u.function = 'none';

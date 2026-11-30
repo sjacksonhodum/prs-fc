@@ -4,6 +4,7 @@ import { buildCrsf, decodeCrsf, CRSF_FRAMES } from '../src/shared/crsf.js';
 import { buildLora, decodeLora, loraPacketSize, loraAirtimeMs } from '../src/shared/lora.js';
 import { FcSim } from '../src/sim/fc-sim.js';
 import { OSD_SAMPLE } from '../src/shared/osd.js';
+import { makeDefaults } from '../src/shared/defaults.js';
 
 const t = { ...OSD_SAMPLE, gpsAlt: 1502, course: 87.5, gyro: [0, 0, 0], current: 1.24, mah: 182 };
 
@@ -42,7 +43,9 @@ test('LoRa packet size, roundtrip and airtime', () => {
 });
 
 test('sim sends CRSF frames and moves an event servo at apogee', () => {
-  const sim = new FcSim({ seedLogs: false });
+  const cfg = makeDefaults();
+  cfg.servos.outputs[0].enabled = true;  // servos are off by default
+  const sim = new FcSim({ seedLogs: false, config: cfg });
   for (let i = 0; i < 1000; i++) sim.tick(10);
   assert.equal(sim.servo.out[0], 1000, 'latch closed before flight');
   sim.command({ cmd: 'arm' });

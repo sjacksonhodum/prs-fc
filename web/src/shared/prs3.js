@@ -88,6 +88,8 @@ export function decodeCustom(p) {
       current: i16() / 100, mah: u16(), flashPct: u8(), rssi: i8(), lq: u8(), resetReason: u8(),
       errorCount: u8(), padDist: u16(), padBearing: u16(), gpsUnix: u32(), apogeeTime: u16() / 10,
       flightTime: u16() / 10,
+      // bit 0 recording, bits 1..5 power board CH1..CH5 on (absent in older firmware)
+      io: p.length >= 57 ? u8() : null,
     };
   }
   if (sub === SUB_EVENT && p.length >= 12) {
@@ -115,6 +117,7 @@ export function customToFields(m) {
       sats: m.sats, fix: m.fixType, hdop: m.hdop, maxAlt: m.maxAlt, maxVel: m.maxVel, maxAcc: m.maxAcc,
       baroTemp: m.baroTemp, current: m.current, mah: m.mah, logPct: m.flashPct, rssi: m.rssi, lq: m.lq,
       padDist: m.padDist, padBearing: m.padBearing, tFlight: m.flightTime * 1000, gspeed: m.gspeed, course: m.heading,
+      ...(m.io != null ? { recording: !!(m.io & 1), outputs: [1, 2, 3, 4, 5].map((i) => !!(m.io & (1 << i))) } : {}),
       gpsAlt: m.gpsAlt,
     };
     if (m.lat || m.lon) { out.lat = m.lat; out.lon = m.lon; }

@@ -119,6 +119,23 @@ test('raw flash log converts to a plottable PRS log', () => {
   assert.equal(logrecToPrslog(new Uint8Array(0)).length > 0, true);
 });
 
+test('status frame io byte: recording + power board outputs', () => {
+  const old = bytes(STATUS);
+  const body = [...old.subarray(2, old.length - 1), 0x0b];   // type + payload + io (rec, CH1, CH3)
+  let c = 0;
+  for (const b of body) c = crc8(c, b);
+  const f = new Uint8Array([0xc8, body.length + 1, ...body, c]);
+  const m = decodeCustom(f.subarray(3, f[1] + 1));
+  assert.equal(m.io, 0x0b);
+  const fields = customToFields(m);
+  assert.equal(fields.recording, true);
+  assert.deepEqual(fields.outputs, [true, false, true, false, false]);
+  // the older 56-byte frame still decodes, without the new fields
+  const legacy = customToFields(decodeCustom(old.subarray(3, old[1] + 1)));
+  assert.equal(legacy.recording, undefined);
+  assert.equal(legacy.lat, 37.5551234);
+});
+
 test('2-byte CRSF baro frame from the Foxeer firmware decodes (it used to throw and drop the ELRS link)', () => {
   // link.cpp S_BARO: decimetres + 10000, no vertical speed. 0x2715 = 10005 -> 0.5 m
   const out = [];

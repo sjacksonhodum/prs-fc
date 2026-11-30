@@ -111,3 +111,9 @@
 #define APOGEE_LOCKOUT_MS  2000
 
 #define CRAFT_NAME         "ROCKET"
+
+// ------------------------------------------------------------- power board
+// 1 = rocket power distribution board on the 8-pin ESC connector (src/pdb.h):
+// M4/Curr/R8/M1/M2 switch CH1..CH5, M3 is its pyro channel (held low).
+// The FC's current sensing is off (the Curr pin is CH2). No servos.
+#define PDB_ENABLED        1

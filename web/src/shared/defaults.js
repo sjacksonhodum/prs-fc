@@ -194,7 +194,8 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       rateHz: 50,
       activeWhen: 'always',
       outputs: [1, 2, 3, 4].map((id) => ({
-        id, enabled: id === 1, name: id === 1 ? 'Deploy latch' : `Servo ${id}`,
+        // No servos by default (the Foxeer firmware has none; its M1/M2 pads drive the power board)
+        id, enabled: false, name: id === 1 ? 'Deploy latch' : `Servo ${id}`,
         pin: (t.servoPins || [])[id - 1] || '',
         min: 1000, center: 1500, max: 2000, reverse: false,
         mode: id === 1 ? 'event' : 'rc',

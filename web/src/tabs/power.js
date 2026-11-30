@@ -17,10 +17,14 @@ export default {
     const pins = BOARD_TARGETS[fc.config.board.target].pins;
 
     const sysState = h('span', { class: 'pill' }, '—');
-    root.append(pageHeader('Power', 'Battery and switched power rails.',
-      sysState,
-      button('Idle system', { onClick: () => fc.command('system_idle') }),
-      button('Wake system', { onClick: () => fc.command('system_wake') })));
+    // Foxeer firmware + rocket power board: five fixed channels on the ESC connector.
+    const pdb = !!fc.config.power.pdb;
+    root.append(pdb
+      ? pageHeader('Power', 'Battery and the power board\'s five switched outputs (battery voltage, 1 A each). Names and settings are saved on the FC.', sysState)
+      : pageHeader('Power', 'Battery and switched power rails.',
+        sysState,
+        button('Idle system', { onClick: () => fc.command('system_idle') }),
+        button('Wake system', { onClick: () => fc.command('system_wake') })));
 
     // battery
     const m = {
@@ -72,7 +76,29 @@ export default {
       fill(railCards, ...fc.config.power.rails.map((r, i) => railCard(r, i)));
       renderBudget();
     };
+    function pdbCard(r, i) {
+      const base = `power.rails.${i}`;
+      const live = h('span');
+      liveEls.push({ r, live });
+      return h('div', { class: 'card' },
+        h('div', { class: 'card-h' },
+          h('span', { class: 'mono muted' }, `CH${r.id}`),
+          h('input', { class: 'title-input', value: r.name, maxlength: 16, onchange: (e) => fc.set(`${base}.name`, e.target.value) }),
+          live,
+          h('div', { class: 'row', style: { gap: '2px' } },
+            ['on', 'off'].map((s) => button(s === 'on' ? 'On' : 'Off', { small: true, variant: 'ghost', onClick: async () => {
+              const res = await fc.command('rail', { rail: r.id, state: s });
+              if (res.ok === false) toast(res.msg, 'error');
+            } })))),
+        h('div', { class: 'card-b' },
+          h('div', { class: 'fields' },
+            field('Output', h('span', { class: 'mono small' }, `J${r.id}0 · FC ${r.pad || r.pin}`), { help: 'Fixed by the power board. Battery voltage on pin 1, up to 1 A.' }),
+            field('Short label', textInput({ path: `${base}.short`, max: 4, upper: true, mono: true }), { help: 'Up to 4 characters: event text ("DVR ON") and the radio\'s screen.' }),
+            field('At power on', segmented({ path: `${base}.boot`, small: true, options: [['on', 'On'], ['off', 'Off']] })),
+            field('On while recording', toggle({ path: `${base}.record` }), { help: 'Switches on when recording starts (arming, the Record command) and off when it stops. Use it for a DVR or cameras. If nothing records, the FC refuses Record and says why.' }))));
+    }
     function railCard(r, i) {
+      if (pdb) return pdbCard(r, i);
       const base = `power.rails.${i}`;
       const live = h('span');
       liveEls.push({ r, live });
@@ -113,9 +139,9 @@ export default {
     }
     renderRails();
 
-    const railsPanel = panel('Power rails', {
-      sub: `${fc.config.power.rails.length} of ${MAX_RAILS}`,
-      actions: button('Add rail', { icon: 'plus', small: true, onClick: () => {
+    const railsPanel = panel(pdb ? 'Power board outputs' : 'Power rails', {
+      sub: pdb ? 'CH1–CH5 · CH6 (pyro) is not used by this firmware' : `${fc.config.power.rails.length} of ${MAX_RAILS}`,
+      actions: !pdb && button('Add rail', { icon: 'plus', small: true, onClick: () => {
         const rails = fc.config.power.rails;
         if (rails.length >= MAX_RAILS) return toast(`Maximum of ${MAX_RAILS} rails`, 'warn');
         const used = new Set(rails.map((r) => r.id));
@@ -126,7 +152,7 @@ export default {
       } }),
     }, railCards);
 
-    root.append(h('div', { class: 'cols-2' }, railsPanel, h('div', { class: 'stack' }, battery, budget)));
+    root.append(h('div', { class: 'cols-2' }, railsPanel, h('div', { class: 'stack' }, battery, !pdb && budget)));
 
     onTelemetry(ctx, 5, (t) => {
       const cells = fc.config.power.cells;

@@ -12,6 +12,7 @@
 #include "logger.h"
 #include "logrec.h"
 #include "console.h"
+#include "pdb.h"
 #include "io_core.h"
 #include "msp_host.h"
 
@@ -24,6 +25,13 @@ uint32_t micros() { return s_now * 1000; }
 // ---- driver stubs
 namespace imu { const char* typeName() { return "MPU6000"; } }
 namespace gps { const char* statusText() { return "UBX 115200"; } }
+GPIO_TypeDef g_gpioB, g_gpioC, g_gpioE;
+// in-memory settings store for src/pdb.cpp
+namespace store {
+static std::string s_blob;
+size_t load(uint32_t, void* out, size_t cap) { size_t n = std::min(cap, s_blob.size()); memcpy(out, s_blob.data(), n); return n; }
+bool save(uint32_t, const void* d, size_t n) { s_blob.assign((const char*)d, n); return true; }
+}
 namespace link {
 // Radio passthrough stub: an echoing radio that answers "# OK <what it got>"
 static std::string s_ptSent;
@@ -129,6 +137,9 @@ int main() {
     R.link.rssiDbm = -40;
     R.loopAvgUs = 250;
 
+    pdb::earlyInit();
+    pdb::begin();
+    printf("pdb_boot %d %u\n", (int)g_gpioB.odr, (unsigned)pdb::mask());   // CH1 (PB1) on at power-up, nothing else
     sendText("info", 0x5001, "");
     sendText("config", 0x5010, "");
     sendText("config_receiver", 0x5010, "receiver");
@@ -147,6 +158,13 @@ int main() {
     sendText("config_set", 0x5011, "{\"section\":\"board\",\"data\":{}}");
     sendText("cli", 0x5040, "version");
     sendText("radio_pt", 0x5070, "@PRS CFG?\n");
+    sendText("cfg_set_power", 0x5011, "{\"section\":\"power\",\"data\":{\"cells\":4,\"rails\":[{\"id\":2,\"name\":\"Nose cam \\\"A\\\"\",\"short\":\"NCAMX\",\"boot\":\"off\",\"record\":true,\"pin\":\"PA0\"},{\"id\":1,\"name\":\"VTX\",\"boot\":\"on\",\"record\":false}]}}");
+    sendText("cfg_save", 0x5012, "");
+    pdb::begin();                                       // as after a reboot: reloads what was saved
+    sendText("config_power", 0x5010, "power");
+    sendText("cmd_rail", 0x5020, "{\"cmd\":\"rail\",\"rail\":4,\"state\":\"on\"}");
+    printf("ran_cmd %d\n", s_lastCmd);
+    sendText("cfg_set_other", 0x5011, "{\"section\":\"flight\",\"data\":{}}");
     sendText("unknown", 0x5fff, "");
     uint8_t hz[2] = {30, 0};
     send("stream_set", 0x5003, hz, 2);

@@ -21,7 +21,7 @@ Configs saved for boards that no longer exist (F722, custom) load with the Foxee
 | Phase | `FlightState` | BOOT/CALIB → SAFE, PAD, BOOST, COAST, DESCENT → DROGUE, LANDED |
 | STATUS | arming blockers from sensor health and state; pad position as `home` | |
 | CONFIG_GET | `config.h` values: board, ports, receiver, flight, power, gps, blackbox, telemetry, osd, leds | The web UI fills every other field from its Foxeer defaults |
-| CONFIG_SET / SAVE / DEFAULTS | refused | "edit firmware/include/config.h and reflash". The UI shows a notice on every tab |
+| CONFIG_SET / SAVE / DEFAULTS | `power` only (`writableSections` in FC_INFO) | The power board's channel names, labels, power-up state and "on while recording", saved in the MCU's flash. Everything else: "edit firmware/include/config.h and reflash" |
 | COMMAND | `runCommand()` (same as the console and the radio) | arm, disarm, zero_baro, log, buzzer/findme, calibrate_acc, sim_flight, ping; record, gpio, dvr, led → I/O core. Anything else: `{ok:false}` with a reason |
 | EVENT | `postEvent()` | Pushed while the configurator is connected (text console output pauses) |
 | LOG_LIST / READ / ERASE | `flashlog` | One log, `FLASH`, in the raw 64-byte record format. `web/src/shared/prs3.js` converts it to PRSLOG1 for plotting. Erase = whole flash, pad/landed only |
@@ -57,8 +57,8 @@ The radio side is `radio/` (the EdgeTX bridge). `web/test/prs3.test.js` uses byt
 |---|---|---|
 | Writable config | `CONFIG_GET/SET/SAVE` | JSON → `config.h` equivalents in flash. Then most tabs become editable |
 | Pyro | `#schedulePyro`, `#pyroTick`, `#firePyro` | Needs hardware: separate arming switch in series, continuity sense on each channel |
-| Switched power rails, system idle | `setRail`, `setSystemIdle` | The default programs reference rails; on this firmware the actions do nothing |
-| Servos | `#servoTick` | Motor pads have timers (PWM-capable) |
+| System idle, PWM rails | `setSystemIdle` | The power board's five on/off channels are implemented (`src/pdb.cpp`); idle modes are not |
+| Servos | `#servoTick` | Removed on purpose: M1/M2 drive the power board, whose CH4/CH5 jumpers stay in power mode |
 | VTX control | `vtx` actions | `rocket-vtx-controller` has SmartAudio v2 framing to drop in |
 | OSD profiles / layouts from the UI | `osd` section | The firmware's DisplayPort layout is fixed in `lib/RocketCore/src/osd_layout.cpp` |
 | Recording timeout, RunCam protocol | `#recordingTick` | Recording is the I/O core's flag + DVR trigger |

@@ -39,6 +39,12 @@ export class FcClient extends Emitter {
   }
 
   // Firmware that keeps its settings in compiled-in config (Foxeer H743 build).
+  // Foxeer firmware: settings are compiled in, except `writableSections`
+  // (the power board channels), which CONFIG_SET / CONFIG_SAVE accept.
+  canWrite(section) {
+    return !this.readOnly || (this.info?.writableSections || []).includes(section);
+  }
+
   get readOnly() {
     return this.info?.configWritable === false;
   }
@@ -216,12 +222,21 @@ export class FcClient extends Emitter {
   }
 
   async save() {
-    if (this.readOnly) throw new Error('This firmware\'s settings are compiled in: edit firmware/include/config.h and reflash');
-    for (const section of [...this.dirty]) {
+    const sections = [...this.dirty].filter((s) => this.canWrite(s));
+    if (!sections.length) throw new Error('This firmware\'s settings are compiled in: edit firmware/include/config.h and reflash');
+    for (const section of sections) {
       await this.request(CMD.CONFIG_SET, encodeJSON({ section, data: this.config[section] }), { json: true });
-      this.remote[section] = structuredClone(this.config[section]);
     }
     await this.request(CMD.CONFIG_SAVE, null, { json: true });
+    // Read back what the board kept (it fixes pins, trims names), so the UI shows the truth.
+    const back = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    const merged = withDefaults(back);
+    for (const section of sections) {
+      this.config[section] = merged[section];
+      this.remote[section] = structuredClone(merged[section]);
+      this.dirty.delete(section);
+    }
+    if (this.dirty.size) { this.emit('dirty', this.dirty); this.emit('saved'); this.emit('config-reset'); return; }
     this.dirty.clear();
     this.emit('dirty', this.dirty);
     this.emit('saved');

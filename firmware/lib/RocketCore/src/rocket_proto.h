@@ -115,6 +115,7 @@ enum Command : uint8_t {
     CMD_ARM         = 8,   // arg 1 = arm launch detection, 0 = disarm (PAD only)
     CMD_SIM_START   = 9,   // needs key, PAD only: run simulated flight (bench test)
     CMD_RECORD      = 10,  // arg 1 = start recording (DVR / air unit), 0 = stop
+    CMD_OUTPUT      = 11,  // power board output: arg = channel (1..5) | 0x100 for on
 };
 constexpr uint16_t DANGER_KEY = 0x5AFE;   // required for erase / reboot / sim
 
@@ -165,8 +166,10 @@ struct StatusTelemetry {         // SUB_STATUS
     uint32_t gps_unix;           // UTC seconds (0 if unknown)
     uint16_t apogee_time_ds;     // launch->apogee, 0.1 s (0 = not yet)
     uint16_t flight_time_ds;     // since launch, 0.1 s
+    uint8_t  io;                 // bit 0 recording, bits 1..5 power board CH1..CH5 on
 };
-constexpr size_t STATUS_SIZE = 1 + 1 + 4 + 4 + 4 + 4 + 2 + 2 + 1 + 1 + 1 + 4 + 2 + 2 + 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 4 + 2 + 2;  // 56
+constexpr size_t STATUS_SIZE_V1 = 56;   // before `io` (still decoded, io = 0)
+constexpr size_t STATUS_SIZE = 1 + 1 + 4 + 4 + 4 + 4 + 2 + 2 + 1 + 1 + 1 + 4 + 2 + 2 + 2 + 2 + 2 + 1 + 1 + 1 + 1 + 1 + 2 + 2 + 4 + 2 + 2 + 1;  // 57
 
 constexpr size_t EVENT_TEXT_LEN = 32;
 struct EventMsg {                // SUB_EVENT

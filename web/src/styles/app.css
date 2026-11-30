@@ -879,3 +879,5 @@ tr.row-conflict td { background: rgba(240, 82, 74, 0.05); }
 .gs-video-empty b { color: #e3e6e8; font-size: 13.5px; }
 .gs-video-box:fullscreen .gs-overlay { font-size: 22px; left: 30px; bottom: 26px; }
 .btn.rec-on { color: #fff; background: var(--err); border-color: var(--err); }
+
+.chip-rec { color: var(--err); font-weight: 600; }

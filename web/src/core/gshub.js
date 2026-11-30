@@ -115,8 +115,9 @@ class GroundHub extends Emitter {
     const s = this.state;
     if (fields.flags != null) {
       s.armed = !!(fields.flags & FLAG.ARMED);
-      s.recording = !!(fields.flags & FLAG.RECORDING);
-      this.seen.armed = this.seen.recording = t;
+      this.seen.armed = t;
+      // USB telemetry has a RECORDING flag; the radio frames carry it in the status frame instead
+      if (kind === 'usb') { s.recording = !!(fields.flags & FLAG.RECORDING); this.seen.recording = t; }
     }
     if (s.alt != null && (s.phase ?? 0) >= 2) s.maxAlt = Math.max(s.maxAlt ?? 0, s.alt);
     if (fields.lat != null && fields.lon != null && (fields.lat || fields.lon)) {
@@ -313,26 +314,28 @@ class GroundHub extends Emitter {
     return null;
   }
 
-  async send(key, arg = 0) {
+  // `label` overrides the log text (e.g. "DVR on" for a power output).
+  async send(key, arg = 0, label = null) {
     const def = GS_COMMANDS.find((c) => c.key === key);
     if (!def) throw new Error('Unknown command');
     const via = this.uplink();
     if (!via) throw new Error('No uplink: connect the FC over USB, a LoRa receiver, or the radio (ELRS bridge)');
     if (via === 'elrs' && !def.elrs) throw new Error(`${def.label} is not available over ELRS`);
     if (via === 'lora' && this.links.lora.mode === 'sim' && def.lora === false) throw new Error(`${def.label} is not available over LoRa`);
-    const entry = { at: Date.now(), label: def.label + (def.arg ? ` ${arg + 1}` : ''), via, seq: (this.cmdSeq = (this.cmdSeq + 1) & 0xff) };
+    const entry = { at: Date.now(), label: label || def.label + (def.arg ? ` ${arg + 1}` : ''), via, seq: (this.cmdSeq = (this.cmdSeq + 1) & 0xff) };
+    const radioArg = def.arg ? arg : def.elrs?.arg;   // commands with an argument pass it through
     if (via === 'elrs') {
       // CRSF MSP_WRITE frame; the radio bridge pushes it to the ELRS module and
       // the firmware answers with a CMD ACK / REFUSED event on the downlink.
       entry.elrsCmd = def.elrs.cmd;
-      await this.links.elrs.io.write(buildCommandFrame({ cmd: def.elrs.cmd, arg: def.elrs.arg, seq: entry.seq }));
+      await this.links.elrs.io.write(buildCommandFrame({ cmd: def.elrs.cmd, arg: radioArg, seq: entry.seq }));
       entry.state = 'sent';
     } else if (via === 'lora' && this.links.lora.mode === 'serial') {
       // The ground radio repeats it in the rocket's listen windows until the
       // FC's ACK / REFUSED event comes back down.
       if (!def.elrs) throw new Error(`${def.label} is not available on this firmware`);
       entry.elrsCmd = def.elrs.cmd;
-      const frame = buildCommandFrame({ cmd: def.elrs.cmd, arg: def.elrs.arg, seq: entry.seq });
+      const frame = buildCommandFrame({ cmd: def.elrs.cmd, arg: radioArg, seq: entry.seq });
       await this.links.lora.io.write(`TX:${toHex(frame).replace(/ /g, '')}\n`);
       entry.state = 'sent';
     } else {
@@ -340,7 +343,8 @@ class GroundHub extends Emitter {
       if (via === 'lora') await new Promise((r) => setTimeout(r, 350));
       if (def.action) {
         const a = { ...def.action };
-        if (def.arg) a.profile = arg;
+        if (def.key === 'output') { a.rail = arg & 0xff; a.state = arg & 0x100 ? 'on' : 'off'; }
+        else if (def.arg) a.profile = arg;
         const r = await fc.command(a.cmd, a);
         entry.state = r.ok === false ? `refused: ${r.msg}` : 'done';
       } else entry.state = 'pong';

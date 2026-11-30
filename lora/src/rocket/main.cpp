@@ -309,7 +309,7 @@ static void draw() {
     if (view.haveFast && now - view.fastMs < 3000) {
         bool armed = view.f.flags & proto::F_ARMED;
         oledText(0, 5, "%s%s %.0fm", view.stateName(), armed ? " ARM" : "", view.altM());
-        if (view.haveStatus) oledRight(5, "%usat", view.s.sats);
+        if (view.haveStatus) oledRight(5, "%s%usat", (view.s.io & 1) ? "REC " : "", view.s.sats);
     } else if (view.haveFast) {
         oledText(0, 5, "FC data %s old", ageText(now - view.fastMs, a, sizeof a));
     }
