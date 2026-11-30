@@ -41,11 +41,14 @@ If the board isn't found over USB-C:
 
 | Heltec V3 | Foxeer H743 |
 |---|---|
-| pin 7 (TX) | R7 (the link UART, `RX_UART` in `firmware/include/config.h`) |
-| pin 6 (RX) | T7 |
+| pin 7 (TX), recommended, or the pin labelled **TX** | R7 (the link UART, `RX_UART` in `firmware/include/config.h`) |
+| pin 6 (RX), recommended, or the pin labelled **RX** | T7 |
 | 5V | 5V pad |
 | GND | GND |
 
+- **Either pair of pins works.** The rocket radio listens to both at 230400 baud and shows which one it uses: `FC OK … 6/7` or `… TXRX`.
+- **Pins 6/7 keep the Heltec's USB-C free.** The labelled TX/RX pins are shared with the USB chip, so while the FC is wired there, flashing over the Heltec's USB-C fails. Update through the flight computer instead.
+- **The Heltec's USB console runs at 230400 baud.** The ground radio's runs at 460800.
 - **Antenna:** fit it before powering up. Transmitting without one can damage the SX1262. Keep it outside carbon fibre, and away from the GPS and the DJI antennas.
 - **FC firmware:** must be built with `LINK_MODE LINK_MODE_LORA`, which is the default.
 
@@ -64,7 +67,7 @@ Both radios must use the same values. They're saved on each board.
 - **Frequency:** 915 MHz by default. Use your board's band and your local rules: 902–928 MHz in the US, 863–870 MHz in the EU, where most sub-bands allow a 1 % duty cycle.
 - **Network id:** radios with a different id ignore each other. It isn't security.
 
-Over USB serial at 460800 baud:
+Over USB serial (ground radio 460800 baud, rocket radio 230400):
 
 ```
 CFG?                                          current settings
