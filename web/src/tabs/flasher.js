@@ -329,6 +329,7 @@ function mountEsp(root, device, fc, ctx) {
   const help = panel('If the board is not found', {},
     h('ul', { class: 'small' },
       h('li', 'Use a USB-C data cable (some are charge-only).'),
+      h('li', 'Wired into the rocket? Take the Heltec\'s 5V wire off first (TX/RX can stay). Otherwise its USB tries to power the whole FC and the flash drops out.'),
       h('li', 'Hold PRG, tap RST, release PRG: the board waits in its bootloader. Then flash.'),
       h('li', 'The USB chip is a CP2102 (Silicon Labs). macOS and Windows 11 include the driver; older Windows may need it from silabs.com.')));
 
@@ -379,7 +380,7 @@ function mountEsp(root, device, fc, ctx) {
       L('Opening the radio through the flight computer (telemetry pauses)…');
       await con.open();
       const before = await con.readCfg().catch(() => null);
-      if (!before) throw new Error('The rocket radio does not answer through the FC. Is it wired to the link UART and running PRS LoRa firmware? (First flash: use Heltec USB-C.)');
+      if (!before) throw new Error('The rocket radio does not answer through the FC. Either its firmware predates passthrough (the first LoRa release, 90b0f6e, has none: flash it once over Heltec USB-C with its 5V wire off), or TX/RX are swapped (Heltec 7 → R7, 6 → T7)');
       if (before.role !== 'rocket') throw new Error(`That radio runs the ${before.role} firmware`);
       L(`Radio: ${before.role} firmware ${before.fw}`);
       L(`Sending ${fmt.bytes(app.length)} app image…`);

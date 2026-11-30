@@ -15,26 +15,38 @@ export function espImageLayout(data) {
 export async function flashEsp(port, data, { eraseAll = false, log = () => {}, progress = () => {} } = {}) {
   const { ESPLoader, Transport } = await import('esptool-js');
   const { address, merged } = espImageLayout(data);
-  const transport = new Transport(port, false);
-  const terminal = { clean() {}, writeLine: (s) => log(s), write: (s) => log(s) };
-  const loader = new ESPLoader({ transport, baudrate: 921600, romBaudrate: 115200, terminal });
-  try {
-    progress('Connecting', null);
-    const chip = await loader.main();
-    log(`Connected to ${chip}`);
-    if (!/ESP32-S3/i.test(chip)) log(`Warning: expected an ESP32-S3 (Heltec V3), found ${chip}`);
-    log(`Writing ${merged ? 'full image' : 'app image'} at 0x${address.toString(16)}`);
-    await loader.writeFlash({
-      fileArray: [{ data, address }],
-      flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep',
-      eraseAll, compress: true,
-      reportProgress: (_i, written, total) => progress('Writing', written / total),
-    });
-    log('Resetting the board');
-    await loader.after('hard_reset');
-  } finally {
-    try { await transport.disconnect(); } catch {}
+  // A marginal USB supply (e.g. the Heltec also powering the FC through its
+  // 5V pin) drops out at high speed: retry slower before giving up.
+  const speeds = [921600, 460800, 115200];
+  let lastErr;
+  for (const baudrate of speeds) {
+    const transport = new Transport(port, false);
+    const terminal = { clean() {}, writeLine: (s) => log(s), write: (s) => log(s) };
+    const loader = new ESPLoader({ transport, baudrate, romBaudrate: 115200, terminal });
+    try {
+      progress('Connecting', null);
+      const chip = await loader.main();
+      log(`Connected to ${chip} at ${baudrate} baud`);
+      if (!/ESP32-S3/i.test(chip)) log(`Warning: expected an ESP32-S3 (Heltec V3), found ${chip}`);
+      log(`Writing ${merged ? 'full image' : 'app image'} at 0x${address.toString(16)}`);
+      await loader.writeFlash({
+        fileArray: [{ data, address }],
+        flashMode: 'keep', flashFreq: 'keep', flashSize: 'keep',
+        eraseAll, compress: true,
+        reportProgress: (_i, written, total) => progress('Writing', written / total),
+      });
+      log('Resetting the board');
+      await loader.after('hard_reset');
+      return;
+    } catch (e) {
+      lastErr = e;
+      log(`Failed at ${baudrate} baud: ${e.message}`);
+    } finally {
+      try { await transport.disconnect(); } catch {}
+    }
+    await new Promise((r) => setTimeout(r, 500));
   }
+  throw new Error(`${lastErr?.message || 'flash failed'}. If the Heltec is wired to the FC, take its 5V wire off (TX/RX can stay) and try again: over USB it would otherwise try to power the whole FC`);
 }
 
 // ---- settings console ----------------------------------------------------------
@@ -91,7 +103,12 @@ export class FcRadioTransport {
   constructor(fc) { this.fc = fc; this.label = 'through the flight computer'; this.queue = []; }
   async open(onBytes, onError) {
     if (!this.fc.connected || this.fc.sim) throw new Error('Connect the flight computer over USB first');
-    await this.fc.radioPassthrough();          // fails here if the firmware has no passthrough / not in LoRa mode
+    try {
+      await this.fc.radioPassthrough();        // fails here if the firmware has no passthrough / not in LoRa mode
+    } catch (e) {
+      if (/unsupported/i.test(e.message)) throw new Error('The FC firmware is too old for radio passthrough. Flash the flight computer with the latest PRS3 release first');
+      throw e;
+    }
     this.closed = false;
     (async () => {
       while (!this.closed) {
