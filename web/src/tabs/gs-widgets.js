@@ -12,6 +12,16 @@ import { GS_COMMANDS } from '../shared/lora.js';
 import { haversine, tiltDeg } from '../shared/osd.js';
 
 const SRC = { usb: 'USB', lora: 'LoRa', elrs: 'ELRS' };
+
+// Direction the nose leans, 0 = north, 90 = east (body Z = nose, world ENU).
+// Yaw comes from the gyros (no magnetometer), so it is relative to how the
+// rocket sat when the FC calibrated and drifts slowly.
+function noseAzimuthDeg([w, x, y, z]) {
+  const e = 2 * (x * z + w * y);        // nose (0,0,1) rotated into the world: east
+  const n = 2 * (y * z - w * x);        //                                       north
+  return (Math.atan2(e, n) * 180 / Math.PI + 360) % 360;
+}
+const compass = (d) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(d / 45) % 8];
 const ageText = (ms) => (ms === Infinity ? 'no data' : ms < 1500 ? 'live' : ms < 60000 ? `${(ms / 1000).toFixed(1)} s ago` : `${Math.round(ms / 60000)} min ago`);
 
 // A metric that shows where its value came from and greys out when stale.
@@ -59,10 +69,16 @@ export const WIDGETS = {
   alt_chart: chartWidget('Altitude', 'alt', 'm', 0, { min: 0, minSpan: 10 }),
   vs_chart: chartWidget('Vertical speed', 'vspeed', 'm/s', 1, { minSpan: 4 }),
   acc_chart: {
-    title: 'Acceleration', w: 7, h: 3, min: { w: 3, h: 2 }, usbOnly: true,
+    title: 'Acceleration', w: 7, h: 3, min: { w: 3, h: 2 },
     render(el, api) {
       const c = new LineChart(el, { series: [{ label: 'Acceleration', slot: 2 }], unit: 'g', windowMs: 120000, height: el.clientHeight - 30 || 120, decimals: 2, min: 0, minSpan: 2, capacity: 20000 });
-      api.onSample((s, kind) => kind === 'usb' && s.acc && c.push(performance.now(), [Math.hypot(...s.acc)]));
+      // USB or LoRa (fast frames carry acc): plot each new value once
+      let seen = 0;
+      api.onSample((s) => {
+        if (!s.acc || api.gs.seen.acc === seen) return;
+        seen = api.gs.seen.acc;
+        c.push(performance.now(), [Math.hypot(...s.acc)]);
+      });
       api.onResize(() => { c.wrap.style.height = `${Math.max(60, el.clientHeight - 30)}px`; });
       api.onDestroy(() => c.destroy());
     },
@@ -122,15 +138,23 @@ export const WIDGETS = {
   },
 
   attitude: {
-    title: 'Attitude', w: 5, h: 4, min: { w: 3, h: 3 }, flush: true, usbOnly: true,
+    title: 'Attitude', w: 5, h: 4, min: { w: 3, h: 3 }, flush: true,
     render(el, api) {
       const box = h('div', { class: 'attitude gs-fill' });
       const hud = h('div', { class: 'attitude-hud' });
       box.append(hud);
       el.append(box);
       const v = createAttitudeView(box, { height: 200, grid: false });
-      api.onSample((s, kind) => kind === 'usb' && s.q && v.setQuaternion(s.q));
-      api.onState((gs) => gs.state.q && text(hud, `Tilt ${tiltDeg(gs.state.q).toFixed(0)}°`));
+      // USB, or LoRa (every fast frame has the AHRS quaternion, ~13 Hz in flight)
+      api.onSample((s) => s.q && v.setQuaternion(s.q));
+      api.onState((gs) => {
+        const q = gs.state.q;
+        if (!q) return;
+        const tilt = tiltDeg(q);
+        const az = noseAzimuthDeg(q);
+        const src = gs.src.q === 'lora' ? ' · LoRa' : '';
+        text(hud, `Tilt ${tilt.toFixed(0)}°${tilt > 5 ? ` · nose toward ${az.toFixed(0)}° ${compass(az)}` : ''}${src}`);
+      });
       api.onDestroy(() => v.dispose());
     },
   },
