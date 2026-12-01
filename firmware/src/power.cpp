@@ -1,12 +1,28 @@
 #include "power.h"
 #include "board.h"
 #include "config.h"
+#include "stm32yyxx_ll_adc.h"
 
 static uint32_t s_lastMs = 0;
 static uint32_t s_lowSinceMs = 0;
 static bool s_first = true;
 static uint32_t s_cellDetectMs = 0;
 static uint8_t s_candidate = 0;
+static uint32_t s_tempMs = 0;
+
+// STM32 die temperature from the internal sensor and its factory calibration
+// (TS_CAL1 at 30 C, TS_CAL2 at 110/130 C, both 16-bit raw at 3.3 V).
+static float readMcuTemp() {
+#if defined(ATEMP) && defined(TEMPSENSOR_CAL1_ADDR)
+    int32_t raw16 = (int32_t)analogRead(ATEMP) << 4;      // 12-bit read -> 16-bit scale
+    int32_t c1 = *TEMPSENSOR_CAL1_ADDR, c2 = *TEMPSENSOR_CAL2_ADDR;
+    if (c2 <= c1) return NAN;
+    return (float)(raw16 - c1) * (float)(TEMPSENSOR_CAL2_TEMP - TEMPSENSOR_CAL1_TEMP) / (float)(c2 - c1)
+           + (float)TEMPSENSOR_CAL1_TEMP;
+#else
+    return NAN;
+#endif
+}
 
 namespace power {
 
@@ -21,6 +37,11 @@ void poll(PowerState& p) {
     if (now - s_lastMs < 20) return;
     float dt = (now - s_lastMs) * 0.001f;
     s_lastMs = now;
+    if (now - s_tempMs >= 500) {             // 2 Hz: it changes slowly
+        s_tempMs = now;
+        float t = readMcuTemp();
+        if (t > -40 && t < 150) R.mcuTempC = isnan(R.mcuTempC) ? t : R.mcuTempC + (t - R.mcuTempC) * 0.3f;
+    }
 
     float v = analogRead(VBAT_ADC_PIN) * (3.3f / 4095.0f) * VBAT_SCALE;
 #if PDB_ENABLED

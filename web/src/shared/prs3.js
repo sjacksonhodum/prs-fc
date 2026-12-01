@@ -152,7 +152,7 @@ export function buildCommandFrame({ cmd, key = 0, arg = 0, seq = 0 }) {
 // ---- flash log (64-byte records, firmware/lib/RocketCore/src/logrec.h) ----
 
 export const LOGREC_SIZE = 64;
-const T_SAMPLE = 1, T_EVENT = 2, T_SESSION = 3;
+const T_SAMPLE = 1, T_EVENT = 2, T_SESSION = 3, T_SYSTEM = 4;
 
 function crc16(d, n) {
   let c = 0xffff;
@@ -191,6 +191,14 @@ export function decodeLogrec(r) {
   if (r[0] === T_EVENT) {
     return { type: 'event', tMs: dv.getUint32(2, true), code: r[6], severity: r[7], state: r[8], value: dv.getInt32(9, true), text: cstr(r.subarray(13, 53)) };
   }
+  if (r[0] === T_SYSTEM) {
+    const temp = (o) => { const v = dv.getInt16(o, true); return v === -32768 ? NaN : v / 100; };
+    return {
+      type: 'system', tMs: dv.getUint32(2, true), rails: r[6], io: r[7], recording: !!(r[7] & 1), airUnit: !!(r[7] & 2), armed: !!(r[7] & 4),
+      cpu: r[8], mcuTemp: temp(9), imuTemp: temp(11), imuHz: dv.getUint16(13, true), loopHz: dv.getUint32(15, true),
+      errors: r[19], snr: dv.getInt8(20), flashPct: r[21],
+    };
+  }
   if (r[0] === T_SESSION) {
     return { type: 'session', tMs: dv.getUint32(2, true), fw: r[6], resetReason: r[7], bootCount: dv.getUint16(8, true), note: cstr(r.subarray(20, 43)) };
   }
@@ -216,6 +224,19 @@ const LOG_FIELDS = [
   ['rssi', 'i8', 'dBm'], ['lq', 'u8', '%'],
 ].map(([name, type, unit]) => ({ name, type, unit }));
 
+// From the 10 Hz system records (firmware with T_SYSTEM): held between records.
+const SYS_FIELDS = [
+  ['recording', 'u8', ''], ['air_unit', 'u8', ''], ['armed', 'u8', ''],
+  ['rail_1', 'u8', ''], ['rail_2', 'u8', ''], ['rail_3', 'u8', ''], ['rail_4', 'u8', ''], ['rail_5', 'u8', ''],
+  ['cpu', 'u8', '%'], ['mcu_temp', 'f32', 'C'], ['imu_temp', 'f32', 'C'], ['imu_hz', 'u16', 'Hz'], ['snr', 'i8', 'dB'],
+].map(([name, type, unit]) => ({ name, type, unit }));
+
+function sysValues(d) {
+  const v = { recording: +d.recording, air_unit: +d.airUnit, armed: +d.armed, cpu: d.cpu, mcu_temp: d.mcuTemp, imu_temp: d.imuTemp, imu_hz: d.imuHz, snr: d.snr };
+  for (let ch = 1; ch <= 5; ch++) v[`rail_${ch}`] = (d.rails >> (ch - 1)) & 1;
+  return v;
+}
+
 // Convert a raw flash dump into the configurator's PRSLOG1 format so the Logs
 // tab can plot it. Each boot ("session" record) restarts the firmware clock,
 // so time is made continuous across sessions. Bad-CRC records are skipped.
@@ -223,6 +244,20 @@ export function logrecToPrslog(bytes, { name = 'FLASH', board = 'FOXEER_H743' } 
   const chunks = [];
   let offset = 0, lastT = 0, lastPhase = -1, sessions = 0, bad = 0;
   const body = [];
+  // Seed the held system values from the first system record (and each
+  // temperature from its first valid reading) so charts don't start at zero.
+  let sys = null;
+  for (let i = 0; i + LOGREC_SIZE <= bytes.length; i += LOGREC_SIZE) {
+    const r = bytes.subarray(i, i + LOGREC_SIZE);
+    if (r[0] === 0xff) break;
+    if (r[0] !== T_SYSTEM || !logrecValid(r)) continue;
+    const d = sysValues(decodeLogrec(r));
+    if (!sys) sys = d;
+    for (const k of ['mcu_temp', 'imu_temp']) if (!Number.isFinite(sys[k]) && Number.isFinite(d[k])) sys[k] = d[k];
+    if (Number.isFinite(sys.mcu_temp) && Number.isFinite(sys.imu_temp)) break;
+  }
+  const fields = sys ? [...LOG_FIELDS, ...SYS_FIELDS] : LOG_FIELDS;
+  let lastSys = null;
   for (let i = 0; i + LOGREC_SIZE <= bytes.length; i += LOGREC_SIZE) {
     const r = bytes.subarray(i, i + LOGREC_SIZE);
     if (r[0] === 0xff) break;                    // erased: end of log
@@ -238,6 +273,19 @@ export function logrecToPrslog(bytes, { name = 'FLASH', board = 'FOXEER_H743' } 
     const t = offset + d.tMs;
     lastT = Math.max(lastT, t);
     if (d.type === 'event') { body.push(encodeEvent(t, d.text)); continue; }
+    if (d.type === 'system') {
+      const v = sysValues(d);
+      // Rail switches show as events on the charts (recording already has its own).
+      if (lastSys) {
+        for (let ch = 1; ch <= 5; ch++) {
+          const k = `rail_${ch}`;
+          if (v[k] !== lastSys[k]) body.push(encodeEvent(t, `OUTPUT ${ch} ${v[k] ? 'ON' : 'OFF'}`));
+        }
+      }
+      lastSys = v;
+      for (const [k, x] of Object.entries(v)) if (Number.isFinite(x)) sys[k] = x;
+      continue;
+    }
     const phase = phaseOf(d.state);
     if (phase !== lastPhase) { body.push(encodePhase(t, phase)); lastPhase = phase; }
     const v = {
@@ -248,10 +296,11 @@ export function logrecToPrslog(bytes, { name = 'FLASH', board = 'FOXEER_H743' } 
       pressure: d.pressure, alt: d.alt, vspeed: d.vel, baro_temp: d.baroTemp,
       lat: d.lat, lon: d.lon, gps_alt: d.gpsAlt, gspeed: 0, sats: d.sats, fix: d.fixType,
       vbat: d.vbat, current: d.current, mah: 0, rssi: d.rssi, lq: d.lq,
+      ...sys,
     };
-    body.push(encodeSample(LOG_FIELDS, t, v));
+    body.push(encodeSample(fields, t, v));
   }
-  chunks.push(encodeHeader({ name, created: null, board, fw: 'PRS3', fields: LOG_FIELDS, startReason: 'flash', tStart: 0, badRecords: bad }));
+  chunks.push(encodeHeader({ name, created: null, board, fw: 'PRS3', fields, startReason: 'flash', tStart: 0, badRecords: bad }));
   chunks.push(...body);
   const total = chunks.reduce((n, c) => n + c.length, 0);
   const out = new Uint8Array(total);
