@@ -21,7 +21,7 @@ Configs saved for boards that no longer exist (F722, custom) load with the Foxee
 | Phase | `FlightState` | BOOT/CALIB → SAFE, PAD, BOOST, COAST, DESCENT → DROGUE, LANDED |
 | STATUS | arming blockers from sensor health and state; pad position as `home` | |
 | CONFIG_GET | `config.h` values: board, ports, receiver, flight, power, gps, blackbox, telemetry, osd, leds | The web UI fills every other field from its Foxeer defaults |
-| CONFIG_SET / SAVE / DEFAULTS | `power` only (`writableSections` in FC_INFO) | The power board's channel names, labels, power-up state and "on while recording", saved in the MCU's flash. Everything else: "edit firmware/include/config.h and reflash" |
+| CONFIG_SET / SAVE / DEFAULTS | `power` and `osd` (`writableSections` / `writableKeys` in FC_INFO) | Power board channel names, labels, power-up state and "on while recording"; OSD mode (analog / digital), analog system (auto / PAL / NTSC) and units. Saved in the MCU's flash. Everything else: "edit firmware/include/config.h and reflash" |
 | COMMAND | `runCommand()` (same as the console and the radio) | arm, disarm, zero_baro, log, buzzer/findme, calibrate_acc, sim_flight, ping; record, gpio, dvr, led → I/O core. Anything else: `{ok:false}` with a reason |
 | EVENT | `postEvent()` | Pushed while the configurator is connected (text console output pauses) |
 | LOG_LIST / READ / ERASE | `flashlog` | One log, `FLASH`, in the raw 64-byte record format. `web/src/shared/prs3.js` converts it to PRSLOG1 for plotting. Erase = whole flash, pad/landed only |
@@ -29,7 +29,9 @@ Configs saved for boards that no longer exist (F722, custom) load with the Foxee
 | REBOOT | `sys::reboot` / `sys::rebootToDfu` | Refused in flight |
 | DOWNLINK | link counters, per-frame stats | `mode` (lora / crsf / airport), `radioAgeMs` (last report from the rocket Heltec), each frame type's rate, count and last bytes |
 | RADIO_PT | `link::passthrough` | Bytes to and from the rocket LoRa radio on the link UART: the flasher updates its firmware and settings through the FC. Telemetry pauses until 4 s after the last call; refused in flight |
-| GPS_SV, OSD_FONT_WRITE, SIM | empty / refused | No satellite list from the GPS driver; no analog OSD chip; the simulator protocol is sim-only |
+| OSD_FONT_WRITE | `osd_analog::writeChar` | Font upload into the AT7456E's NVM, refused while armed |
+| TELEMETRY `cpu` | `R.loopAvgUs` | Main loop time as a share of a 1 ms budget |
+| GPS_SV, SIM | empty / refused | No satellite list from the GPS driver; the simulator protocol is sim-only |
 
 Tests: `make -C firmware/test/host msp` compiles the real `msp_host.cpp` on the PC with stubbed drivers and checks every reply with the configurator's parsers. On hardware: `cd web && npm run conformance -- --port /dev/tty.usbmodem*`.
 
@@ -60,7 +62,7 @@ The radio side is `radio/` (the EdgeTX bridge). `web/test/prs3.test.js` uses byt
 | System idle, PWM rails | `setSystemIdle` | The power board's five on/off channels are implemented (`src/pdb.cpp`); idle modes are not |
 | Servos | `#servoTick` | Removed on purpose: M1/M2 drive the power board, whose CH4/CH5 jumpers stay in power mode |
 | VTX control | `vtx` actions | `rocket-vtx-controller` has SmartAudio v2 framing to drop in |
-| OSD profiles / layouts from the UI | `osd` section | The firmware's DisplayPort layout is fixed in `lib/RocketCore/src/osd_layout.cpp` |
+| OSD profiles / layouts from the UI | `osd` section | The screen is fixed in `lib/RocketCore/src/osd_layout.cpp` (53 columns on DJI, 30 on analog). Mode, analog system and units are settable |
 | Recording timeout, RunCam protocol | `#recordingTick` | Recording is the I/O core's flag + DVR trigger |
 | GPS satellite list | `GPS_SV` | Parse UBX NAV-SAT |
 | NeoPixels with ELRS | `leds.js` | Needs a DMA/timer driver instead of bit-banging (or a UART FIFO) before it can be enabled |

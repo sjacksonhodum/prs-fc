@@ -225,7 +225,10 @@ export class FcClient extends Emitter {
     const sections = [...this.dirty].filter((s) => this.canWrite(s));
     if (!sections.length) throw new Error('This firmware\'s settings are compiled in: edit firmware/include/config.h and reflash');
     for (const section of sections) {
-      await this.request(CMD.CONFIG_SET, encodeJSON({ section, data: this.config[section] }), { json: true });
+      // Partly writable firmware: send only the keys it takes (keeps requests small).
+      const keys = this.info?.writableKeys?.[section];
+      const data = keys ? Object.fromEntries(keys.map((k) => [k, this.config[section][k]])) : this.config[section];
+      await this.request(CMD.CONFIG_SET, encodeJSON({ section, data }), { json: true });
     }
     await this.request(CMD.CONFIG_SAVE, null, { json: true });
     // Read back what the board kept (it fixes pins, trims names), so the UI shows the truth.

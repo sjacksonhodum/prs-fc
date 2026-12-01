@@ -1,3 +1,6 @@
+#include "osd_analog.h"
+#include "settings_store.h"
+#include "json_util.h"
 #include "osd.h"
 #include "board.h"
 #include "config.h"
@@ -13,6 +16,11 @@
 using namespace proto;
 
 static HardwareSerial ser(OSD_RX_PIN, OSD_TX_PIN);
+static OsdCanvas acanvas;                       // analog overlay, 30 x 16 / 13
+static uint32_t s_lastAnalogMs = 0;
+struct OsdSaved { uint8_t version, mode, system, metric; };   // mode 0 digital, 1 analog
+static OsdSaved s_set = {1, 0, 0, OSD_METRIC};
+static constexpr uint32_t OSD_KIND = 0x3144534F;            // "OSD1"
 static msp::Parser parser;
 static OsdCanvas canvas;
 static uint32_t s_rowHash[OSD_MAX_ROWS];
@@ -77,7 +85,7 @@ static void fillOsdData(OsdData& d) {
     d.lq = R.link.lq;
     d.logPct = flashlog::usedPercent();
     d.nowMs = now;
-    d.metric = OSD_METRIC;
+    d.metric = s_set.metric;
 }
 
 static bool armedForVtx() {
@@ -263,7 +271,34 @@ void begin() {
     ser.begin(OSD_BAUD);
     canvas.setSize(OSD_COLS, OSD_ROWS);
     memset(s_rowHash, 0, sizeof s_rowHash);
+    OsdSaved s;
+    if (store::load(OSD_KIND, &s, sizeof s) == sizeof s && s.version == 1) s_set = s;
+    // The chip is set up either way: in digital mode its overlay is just off,
+    // so camera video passes through clean.
+    if (osd_analog::begin(s_set.system)) osd_analog::setEnabled(s_set.mode == 1);
 }
+
+bool analogMode() { return s_set.mode == 1; }
+uint8_t analogSystem() { return s_set.system; }
+bool metric() { return s_set.metric; }
+bool analogPresent() { return osd_analog::present(); }
+
+// {"mode":"analog","analogSystem":"PAL","units":"metric",...}: other keys ignored
+bool applyJson(const char* js) {
+    char v[16];
+    if (jsonStr(js, "mode", v, sizeof v)) s_set.mode = !strcmp(v, "analog");
+    if (jsonStr(js, "analogSystem", v, sizeof v)) s_set.system = !strcmp(v, "PAL") ? 1 : !strcmp(v, "NTSC") ? 2 : 0;
+    if (jsonStr(js, "units", v, sizeof v)) s_set.metric = strcmp(v, "imperial") != 0;
+    if (osd_analog::present()) {
+        osd_analog::begin(s_set.system);
+        osd_analog::setEnabled(s_set.mode == 1);
+    }
+    return true;
+}
+
+bool save() { return store::save(OSD_KIND, &s_set, sizeof s_set); }
+
+bool writeFontChar(uint8_t code, const uint8_t* d) { return osd_analog::writeChar(code, d); }
 
 void poll() {
     uint32_t now = millis();
@@ -300,6 +335,16 @@ void poll() {
         }
     }
     pump();
+
+    // Analog overlay: same screen, 30 columns, at the OSD refresh rate.
+    if (s_set.mode == 1 && osd_analog::present() && now - s_lastAnalogMs >= 1000 / OSD_REFRESH_HZ) {
+        s_lastAnalogMs = now;
+        OsdData d{};
+        fillOsdData(d);
+        acanvas.setSize(osd_analog::COLS, osd_analog::rows());
+        osdRender(d, acanvas);
+        osd_analog::update(acanvas);
+    }
 }
 
 bool linked() { return s_lastReqMs && millis() - s_lastReqMs < 2000; }
@@ -320,6 +365,9 @@ void command(const char* arg, Print& out) {
 
 void report(Print& out) {
     uint32_t now = millis();
+    out.printf("mode %s (saved; change it in the configurator OSD tab), units %s\r\n", s_set.mode ? "ANALOG" : "DIGITAL",
+               s_set.metric ? "metric" : "imperial");
+    osd_analog::report(out);
     out.printf("OSD on %s at %lu baud, mode %s, canvas %dx%d\r\n", OSD_PAD_NAMES, (unsigned long)OSD_BAUD,
                OSD_DJI_HD ? "HD canvas (O3/O4/WTFOS)" : "stock Vista legacy", canvas.cols(), canvas.rows());
     out.printf("DP options %s, resolution code %u (until reboot: osd options on|off, osd res N)\r\n",

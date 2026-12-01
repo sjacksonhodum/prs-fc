@@ -4,6 +4,7 @@ export const OSD_SYSTEMS = {
   analog: [
     { id: 'PAL', label: 'PAL', cols: 30, rows: 16 },
     { id: 'NTSC', label: 'NTSC', cols: 30, rows: 13 },
+    { id: 'auto', label: 'Auto (follow the camera)', cols: 30, rows: 16 },
   ],
   digital: [
     { id: 'dji', label: 'DJI O3 / O4', cols: 53, rows: 20 },

@@ -21,6 +21,7 @@
 #include "io_core.h"
 #include "json_util.h"
 #include "pdb.h"
+#include "osd.h"
 #include <string.h>
 
 using namespace proto;
@@ -183,7 +184,10 @@ void buildTelemetry(uint8_t* out) {
   p.f32(fc.maxVelMs());
   p.f32(fc.maxAccG());
   p.u32(fc.flightTimeMs(now));
-  p.u8(0);                                               // cpu %: loop is free-running
+  // Load: the main loop's average time as a share of a 1 ms budget (the loop
+  // free-runs at several kHz; this rises as work like flash writes, OSD and
+  // GPS parsing takes longer). 100 = a loop took 1 ms or more on average.
+  p.u8((uint8_t)min<uint32_t>(100, (R.loopAvgUs + 5) / 10));
   p.u16(R.loopAvgUs ? (uint16_t)min<uint32_t>(65535, 1000000UL / R.loopAvgUs) : 0);
   p.f32(0);                                              // MCU temperature not read
   for (int i = 0; i < 8; i++) p.u16(0);                  // no servo outputs
@@ -214,7 +218,13 @@ void fcInfo(JsonOut& j) {
   // ...except these sections, which CONFIG_SET / CONFIG_SAVE accept.
   j.key("writableSections").open('[');
   if (PDB_ENABLED) j.vstr("power");
+  j.vstr("osd");
   j.close(']');
+  // Only these keys of each writable section are used (the rest is compiled in).
+  j.key("writableKeys").open('{');
+  if (PDB_ENABLED) j.key("power").open('[').vstr("rails").close(']');
+  j.key("osd").open('[').vstr("mode").vstr("analogSystem").vstr("units").close(']');
+  j.close('}');
   j.key("imu").vstr(imu::typeName());
   j.close('}');
 }
@@ -402,8 +412,11 @@ void config(JsonOut& j, const char* only) {
         .key("bytesPerSec").vint(link::rate()).close('}').close('}');
   }
   if (want("osd")) {
-    j.key("osd").open('{').key("enabled").vbool(true).key("mode").vstr("digital").key("digitalSystem").vstr("dji")
-        .key("units").vstr(OSD_METRIC ? "metric" : "imperial").close('}');
+    uint8_t sys = osd::analogSystem();
+    j.key("osd").open('{').key("enabled").vbool(true).key("mode").vstr(osd::analogMode() ? "analog" : "digital")
+        .key("analogSystem").vstr(sys == 2 ? "NTSC" : sys == 1 ? "PAL" : "auto")
+        .key("analogChip").vbool(osd::analogPresent()).key("digitalSystem").vstr("dji")
+        .key("units").vstr(osd::metric() ? "metric" : "imperial").close('}');
   }
   if (want("leds")) {
     j.key("leds").open('{').key("enabled").vbool(false).close('}');
@@ -503,17 +516,22 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       // Only the power board channels are editable here (names, power-up, recording).
       char section[16] = "";
       jsonStr((const char*)s_rx, "section", section, sizeof section);
-      if (!PDB_ENABLED || strcmp(section, "power")) return replyText(cmd, READ_ONLY, true);
       const char* data = jsonFind((const char*)s_rx, "data");
+      if (!data) return replyText(cmd, "missing data", true);
+      if (!strcmp(section, "osd")) {
+        osd::applyJson(data);
+        j.open('{').key("ok").vbool(true).close('}');
+        return replyJson(cmd, j);
+      }
+      if (!PDB_ENABLED || strcmp(section, "power")) return replyText(cmd, READ_ONLY, true);
       char err[64] = "";
-      if (!data || !pdb::applyRailsJson(data, err, sizeof err)) return replyText(cmd, err[0] ? err : "bad power section", true);
+      if (!pdb::applyRailsJson(data, err, sizeof err)) return replyText(cmd, err[0] ? err : "bad power section", true);
       j.open('{').key("ok").vbool(true).close('}');
       return replyJson(cmd, j);
     }
     case CONFIG_SAVE:
-      if (!PDB_ENABLED) return replyText(cmd, READ_ONLY, true);
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
-      if (!pdb::save()) return replyText(cmd, "saving to the FC's flash failed", true);
+      if ((PDB_ENABLED && !pdb::save()) || !osd::save()) return replyText(cmd, "saving to the FC's flash failed", true);
       j.open('{').key("ok").vbool(true).close('}');
       return replyJson(cmd, j);
     case CONFIG_DEFAULTS: return replyText(cmd, READ_ONLY, true);
@@ -566,7 +584,12 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       return reply(cmd, buf, k);
     }
     case OSD_FONT_WRITE:
-      return replyText(cmd, "This board's OSD is MSP DisplayPort (DJI / Walksnail / HDZero): no analog font chip to write", true);
+      // One character into the analog OSD chip's font memory: u8 code + 54 bytes.
+      if (n != 55) return replyText(cmd, "expected 55 bytes (code + 54)", true);
+      if (R.armed || R.fc.inFlight()) return replyText(cmd, "refused: disarm first", true);
+      if (!osd::analogPresent()) return replyText(cmd, "no analog OSD chip detected", true);
+      if (!osd::writeFontChar(p[0], p + 1)) return replyText(cmd, "font write did not complete", true);
+      return reply(cmd, nullptr, 0);
     default: return replyText(cmd, "unsupported command", true);
   }
 }
