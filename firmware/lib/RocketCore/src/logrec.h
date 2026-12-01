@@ -14,6 +14,7 @@ constexpr size_t REC_SIZE = 64;
 constexpr uint8_t T_SAMPLE  = 0x01;
 constexpr uint8_t T_EVENT   = 0x02;
 constexpr uint8_t T_SESSION = 0x03;
+constexpr uint8_t T_SYSTEM  = 0x04;   // 10 Hz in flight, 2 Hz on the pad, and on every change
 constexpr uint8_t FW_VERSION = 1;
 
 static inline uint16_t crc16(const uint8_t* d, size_t n) {
@@ -46,6 +47,21 @@ struct Sample {
     uint8_t  fix_type;
     int8_t   rssi_dbm;
     uint8_t  lq;
+};
+
+// Slow-changing system state, logged alongside the 1 kHz samples.
+struct System {
+    uint32_t t_ms;
+    uint8_t  rails;          // power board: bit (ch-1) = on
+    uint8_t  io;             // bit0 recording, bit1 air unit linked (DVR), bit2 armed
+    uint8_t  cpu_pct;
+    int16_t  mcu_temp_cdeg;  // STM32 die temperature
+    int16_t  imu_temp_cdeg;  // gyro/accel chip temperature
+    uint16_t imu_hz;         // IMU samples fused per second
+    uint32_t loop_hz;        // main loop passes per second
+    uint8_t  errors;         // error counter
+    int8_t   snr_db;         // radio link SNR
+    uint8_t  flash_pct;      // log flash used
 };
 
 struct Event {
@@ -141,6 +157,23 @@ static inline void decodeSession(const uint8_t* r, Session& s) {
     s.imu_type = rd.u8(); s.baro_ok = rd.u8(); s.ground_pa = rd.u32(); s.record_index = rd.u32();
     for (int i = 0; i < 24; i++) s.note[i] = (char)r[20 + i];
     s.note[23] = 0;
+}
+
+static inline void encodeSystem(const System& s, uint8_t seq, uint8_t* r) {
+    for (size_t i = 0; i < REC_SIZE; i++) r[i] = 0;
+    ByteWriter w(r, REC_SIZE - 2);
+    w.u8(T_SYSTEM); w.u8(seq);
+    w.u32(s.t_ms); w.u8(s.rails); w.u8(s.io); w.u8(s.cpu_pct);
+    w.i16(s.mcu_temp_cdeg); w.i16(s.imu_temp_cdeg); w.u16(s.imu_hz); w.u32(s.loop_hz);
+    w.u8(s.errors); w.i8(s.snr_db); w.u8(s.flash_pct);
+    finish(r);
+}
+
+static inline void decodeSystem(const uint8_t* r, System& s) {
+    ByteReader rd(r + 2, REC_SIZE - 4);
+    s.t_ms = rd.u32(); s.rails = rd.u8(); s.io = rd.u8(); s.cpu_pct = rd.u8();
+    s.mcu_temp_cdeg = rd.i16(); s.imu_temp_cdeg = rd.i16(); s.imu_hz = rd.u16(); s.loop_hz = rd.u32();
+    s.errors = rd.u8(); s.snr_db = rd.i8(); s.flash_pct = rd.u8();
 }
 
 }  // namespace logrec

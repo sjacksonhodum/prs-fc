@@ -119,6 +119,31 @@ test('raw flash log converts to a plottable PRS log', () => {
   assert.equal(logrecToPrslog(new Uint8Array(0)).length > 0, true);
 });
 
+test('system records (rails, recording, CPU, temperatures) are held onto the samples', () => {
+  const recs = [
+    '03000a000000010007000101cd8b010000000000424f4f5400000000000000000000000000000000000000000000000000000000000000000000000000004314',
+    // logrec::encodeSystem: t 5100, rails CH1+CH3, recording + air unit, cpu 37, MCU 42.15 C, IMU temp unknown
+    '0403ec13000005032577100080e60340e2010000fd0c00000000000000000000000000000000000000000000000000000000000000000000000000000000df7f',
+    '01018813000003200139300000ccffd885010066080a00ecff94110f00e7ff8403102700000000000002756216797035b72a000c244096005e0103ba63009982',
+    // t 5200: CH2 switched on, IMU 31.50 C
+    '04045014000007032577104e0ce60340e2010000fd0c000000000000000000000000000000000000000000000000000000000000000000000000000000000fab',
+  ];
+  const dump = new Uint8Array(64 * 5).fill(0xff);
+  recs.forEach((h, i) => dump.set(bytes(h), i * 64));
+  const log = parseAnyLog(dump);
+  assert.equal(log.time.length, 1);
+  assert.equal(log.columns.recording[0], 1);
+  assert.equal(log.columns.air_unit[0], 1);
+  assert.deepEqual([1, 2, 3, 4, 5].map((c) => log.columns[`rail_${c}`][0]), [1, 0, 1, 0, 0]);
+  assert.equal(log.columns.cpu[0], 37);
+  assert.ok(Math.abs(log.columns.mcu_temp[0] - 42.15) < 1e-3);
+  assert.ok(Math.abs(log.columns.imu_temp[0] - 31.5) < 1e-3);   // seeded from the first valid reading
+  assert.equal(log.columns.imu_hz[0], 998);
+  assert.ok(log.events.some((e) => e.text === 'OUTPUT 2 ON'));
+  // logs from older firmware (no system records) keep the old columns
+  assert.equal(parseAnyLog(dump.map((b, i) => (i >= 64 && i < 128) || i >= 192 ? 0xff : b)).columns.cpu, undefined);
+});
+
 test('status frame io byte: recording + power board outputs', () => {
   const old = bytes(STATUS);
   const body = [...old.subarray(2, old.length - 1), 0x0b];   // type + payload + io (rec, CH1, CH3)

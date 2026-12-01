@@ -4,6 +4,9 @@
 #include "logrec.h"
 #include "state.h"
 #include "bytes.h"
+#include "pdb.h"
+#include "io_core.h"
+#include "osd.h"
 
 static constexpr uint32_t PRE_N = (LOG_PRETRIGGER_MS * LOG_RATE_FLIGHT_HZ) / 1000 + 1;
 static uint8_t s_pre[PRE_N][64];
@@ -11,6 +14,37 @@ static uint32_t s_preHead = 0, s_preCount = 0;
 static uint8_t s_seq = 0;
 static uint32_t s_lastSampleUs = 0, s_lastSlowMs = 0, s_lastImu = 0;
 static bool s_highRate = false;
+static uint32_t s_lastSysMs = 0;
+static uint8_t s_lastRails = 0xFF, s_lastIo = 0xFF;
+
+static int16_t cdeg(float c) { return isnan(c) ? INT16_MIN : sat_i16(c * 100); }
+
+// Rails / recording / CPU / temperatures: 10 Hz in flight, 2 Hz on the pad,
+// and straight away when a rail or the recording state changes.
+static void logSystem(uint32_t now, bool flight) {
+    uint8_t rails = pdb::mask();
+    uint8_t io = (io::recording() ? 1 : 0) | (osd::linked() ? 2 : 0) | (R.armed ? 4 : 0);
+    bool changed = rails != s_lastRails || io != s_lastIo;
+    if (!changed && now - s_lastSysMs < (flight ? 100u : 500u)) return;
+    s_lastSysMs = now;
+    s_lastRails = rails;
+    s_lastIo = io;
+    logrec::System s{};
+    s.t_ms = now;
+    s.rails = rails;
+    s.io = io;
+    s.cpu_pct = R.cpuPct;
+    s.mcu_temp_cdeg = cdeg(R.mcuTempC);
+    s.imu_temp_cdeg = cdeg(R.imuTempC);
+    s.imu_hz = sat_u16(R.imuHz);
+    s.loop_hz = R.loopHz;
+    s.errors = R.errorCount;
+    s.snr_db = R.link.downSnr;
+    s.flash_pct = flashlog::usedPercent();
+    uint8_t rec[64];
+    logrec::encodeSystem(s, s_seq++, rec);
+    flashlog::append(rec);
+}
 
 static void buildSample(uint8_t* rec) {
     const FlightComputer& fc = R.fc;
@@ -101,6 +135,7 @@ void poll() {
             s_highRate = true;
         }
         flashlog::append(rec);
+        logSystem(now, true);
     } else {
         if (s_highRate) { s_highRate = false; flashlog::flush(); }
         memcpy(s_pre[s_preHead], rec, 64);
@@ -110,6 +145,7 @@ void poll() {
             s_lastSlowMs = now;
             flashlog::append(rec);
         }
+        logSystem(now, false);
     }
 }
 

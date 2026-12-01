@@ -317,6 +317,7 @@ static void serviceImu(uint32_t nowUs) {
     ImuReading r;
     if (imu::read(r)) {
         s_imuFailStreak = 0;
+        R.imuTempC = r.tempC;
         R.fc.onImu(millis(), r.acc, r.gyro, dt, r.saturated);
     } else if (++s_imuFailStreak > 50) {
         R.imuOk = false;

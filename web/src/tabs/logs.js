@@ -21,6 +21,12 @@ const CHARTS = [
   { id: 'link', label: 'Link quality', unit: '%', fields: ['lq'], dec: 0 },
   { id: 'rssi', label: 'RSSI', unit: 'dBm', fields: ['rssi'], dec: 0 },
   { id: 'sats', label: 'Satellites', unit: '', fields: ['sats'], dec: 0 },
+  { id: 'temp', label: 'Temperatures', unit: '°C', fields: ['baro_temp', 'mcu_temp', 'imu_temp'], labels: ['Baro', 'MCU', 'IMU'], dec: 1 },
+  { id: 'cpu', label: 'CPU load', unit: '%', fields: ['cpu'], dec: 0 },
+  { id: 'imuhz', label: 'IMU rate', unit: 'Hz', fields: ['imu_hz'], dec: 0 },
+  // On/off lanes: each line sits on its own level (0.8 high when on).
+  { id: 'outputs', label: 'Recording & power outputs', unit: '', fields: ['recording', 'rail_1', 'rail_2', 'rail_3', 'rail_4', 'rail_5'],
+    labels: ['Recording', 'Out 1', 'Out 2', 'Out 3', 'Out 4', 'Out 5'], lanes: true, dec: 0 },
 ];
 const DEFAULT_CHARTS = new Set(['alt', 'vs', 'acc']);
 const amax = (a) => a.reduce((m, v) => (v > m ? v : m), -Infinity);
@@ -165,11 +171,14 @@ export default {
           const host = h('div');
           chartArea.append(h('div', {}, def.fields.length > 1 && h('div', { class: 'small dim', style: { marginBottom: '4px' } }, def.label), host));
           const chart = new LineChart(host, {
-            mode: 'static', series: def.fields.map((f) => ({ label: def.fields.length > 1 ? f.split('_')[1].toUpperCase() : def.label })),
+            mode: 'static', series: def.fields.map((f, k) => ({ label: def.labels ? def.labels[k] : def.fields.length > 1 ? f.split('_')[1].toUpperCase() : def.label })),
             unit: def.unit, height: def.id === 'alt' ? 220 : 150, decimals: def.dec, forceLegend: def.fields.length > 1,
             onZoom: (v) => charts.forEach((c) => c !== chart && c.setView(v)),
           });
-          chart.setData(tSec, def.fields.map((f) => col[f]), { bands, markers });
+          const data = def.lanes
+            ? def.fields.map((f, k) => col[f].map((v) => (def.fields.length - 1 - k) + (v ? 0.8 : 0)))
+            : def.fields.map((f) => col[f]);
+          chart.setData(tSec, data, { bands, markers });
           charts.push(chart);
         }
       };

@@ -73,6 +73,8 @@ struct Rocket {
     uint32_t loopHz = 0;         // loop passes per second (free-running, can be 100k+)
     uint32_t imuHz = 0;          // flight-control rate: IMU samples fused per second (~500)
     uint32_t imuSamples = 0;
+    float imuTempC = NAN;        // IMU chip temperature (last read)
+    float mcuTempC = NAN;        // STM32 die temperature (read at 2 Hz)
 
     uint16_t flags() const;
     void noteError() { if (errorCount < 255) errorCount++; }
