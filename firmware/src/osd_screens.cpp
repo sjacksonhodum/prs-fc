@@ -19,7 +19,9 @@ namespace {
 enum Code : uint8_t {
   E_CRAFT, E_ARMED, E_PHASE, E_ALT, E_VS, E_MAXALT, E_MAXVEL, E_ACC, E_TILT, E_TIMER, E_CROSS, E_VBAT, E_CELL,
   E_CURRENT, E_MAH, E_SYS, E_RAILS, E_PYRO, E_REC, E_RECTO, E_LOG, E_RSSI, E_LQ, E_SNR, E_SATS, E_LAT, E_LON,
-  E_HOME, E_GSPEED, E_BTEMP, E_MCUTEMP, E_CLOCK, E_WARN, E_DEBUG, E_DVR, E_MSG, E_RAIL1, E_RAIL5 = E_RAIL1 + 4, E_COUNT
+  E_HOME, E_GSPEED, E_BTEMP, E_MCUTEMP, E_CLOCK, E_WARN, E_DEBUG, E_DVR, E_MSG, E_RAIL1, E_RAIL5 = E_RAIL1 + 4,
+  // new codes go at the end only: saved layouts store these numbers
+  E_PADDIR, E_APOGEE, E_COUNT
 };
 struct ElDef { const char* id; uint8_t width; };
 const ElDef EL[E_COUNT] = {
@@ -29,6 +31,7 @@ const ElDef EL[E_COUNT] = {
   {"rssi", 7}, {"lq", 6}, {"snr", 7}, {"gps_sats", 9}, {"gps_lat", 11}, {"gps_lon", 12}, {"home_dist", 10},
   {"gspeed", 10}, {"baro_temp", 5}, {"mcu_temp", 8}, {"clock", 8}, {"warnings", 13}, {"debug_input", 12},
   {"dvr_state", 8}, {"message", 16}, {"rail_1", 10}, {"rail_2", 10}, {"rail_3", 10}, {"rail_4", 10}, {"rail_5", 10},
+  {"pad_dir", 14}, {"apogee", 20},
 };
 
 int codeOf(const char* id) {
@@ -168,6 +171,18 @@ void renderEl(int code, char* b, size_t n) {
     case E_DEBUG: snprintf(b, n, "LED -"); break;
     case E_DVR: snprintf(b, n, "DVR %c", io::recording() ? '*' : '-'); break;
     case E_MSG: if (s_msg[0] && now - s_msgMs < 4000) snprintf(b, n, "%s", s_msg); break;
+    case E_PADDIR: {
+      // distance + compass direction from the pad to the rocket: walk that way
+      static const char* const C8[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+      if ((R.flags() & F_PAD_POS_SET) && R.gps.fix)
+        snprintf(b, n, "PAD %.0f%s %s", R.padDistM * k, U, C8[(int)((R.padBearingDeg + 22.5f) / 45.0f) & 7]);
+      else snprintf(b, n, "PAD --");
+      break;
+    }
+    case E_APOGEE:
+      // appears once apogee is detected, then stays (recovery screen)
+      if (fc.apogeeTimeMs() > 0) snprintf(b, n, "APOGEE %.0f%s @%.1fS", fc.maxAltM() * k, U, fc.apogeeTimeMs() * 0.001f);
+      break;
     default:
       if (code >= E_RAIL1 && code <= E_RAIL5) {
         int ch = code - E_RAIL1 + 1;

@@ -165,6 +165,7 @@ struct Scenario {
     float pressureDriftPaPerS = 0;
     float landTolS = 12.0f;             // max landing-detection delay
     float accScale = 1.0f;              // accelerometer scale error (1.064 = real Foxeer MPU6000)
+    int imuHz = 500;                    // firmware runs 1000 (IMU_RATE_HZ)
     // baro thermal drift (bench: board warms ~25 degC after power-on, 5-10 Pa/degC)
     float warmUpC = 0;                  // board temperature rise on the pad
     float flightCoolC = 0;              // board temperature drop during flight
@@ -192,7 +193,7 @@ static void runScenario(const Scenario& sc) {
     float an = sqrtf(sc.axis[0] * sc.axis[0] + sc.axis[1] * sc.axis[1] + sc.axis[2] * sc.axis[2]);
     float axis[3] = {sc.axis[0] / an, sc.axis[1] / an, sc.axis[2] / an};
 
-    const float dt = 0.002f;                 // 500 Hz IMU
+    const float dt = 1.0f / sc.imuHz;
     uint32_t nowMs = 1000;
     float baroAccum = 0;
     float trueApogeeT = -1, trueApogeeH = 0, prevV = 0;
@@ -201,9 +202,13 @@ static void runScenario(const Scenario& sc) {
     bool rebooted = false;
     float drift = 0;
 
-    for (int i = 0; i < 600 * 500; i++) {
+    const int stepUs = 1000000 / sc.imuHz;
+    uint32_t usAcc = 0;
+    for (int i = 0; i < 600 * sc.imuHz; i++) {
         sim.step(dt);
-        nowMs += 2;
+        usAcc += stepUs;
+        nowMs += usAcc / 1000;
+        usAcc %= 1000;
         float t = sim.time();
         if (sim.launched() && prevV > 0 && sim.velocity() <= 0 && trueApogeeT < 0) {
             trueApogeeT = t; trueApogeeH = sim.altitude();
@@ -299,6 +304,12 @@ static void runScenario(const Scenario& sc) {
 static void testFlights() {
     Scenario a; a.name = "nominal, board X to nose";
     runScenario(a);
+    {
+        Scenario a1 = a;                     // same flight at the firmware's 1 kHz IMU rate
+        a1.name = "nominal @ 1 kHz IMU";
+        a1.imuHz = 1000;
+        runScenario(a1);
+    }
 
     Scenario b; b.name = "odd mounting (axis -Y+Z), high thrust";
     b.axis[0] = 0; b.axis[1] = -1; b.axis[2] = 1; b.sim.thrustAccel = 180; b.sim.burnTime = 1.2f;
@@ -319,6 +330,12 @@ static void testFlights() {
     Scenario f; f.name = "bump on pad -> must NOT launch";
     f.bumpOnPad = true; f.expectFlight = false; f.padExtra = 100;
     runScenario(f);
+    {
+        Scenario f1 = f;
+        f1.name = "knock on the pad @ 1 kHz IMU";
+        f1.imuHz = 1000;
+        runScenario(f1);
+    }
 
     Scenario g; g.name = "warm reboot mid-coast";
     g.rebootAtApogeeMinus = true;

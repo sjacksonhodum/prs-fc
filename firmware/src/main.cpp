@@ -278,11 +278,11 @@ static void serviceRecording(uint32_t now) {
 
 // ---------------------------------------------------------------- sensors
 static void serviceImu(uint32_t nowUs) {
-    if (nowUs - s_lastImuUs < 2000) return;              // 500 Hz
+    if (nowUs - s_lastImuUs < 1000000UL / IMU_RATE_HZ) return;   // 1 kHz, the sensor's output rate
     float dt = (nowUs - s_lastImuUs) * 1e-6f;
     s_lastImuUs = nowUs;
     R.imuSamples++;
-    if (dt > 0.05f) dt = 0.002f;                          // after a stall
+    if (dt > 0.05f) dt = 1.0f / IMU_RATE_HZ;              // after a stall
 
     if (R.sim) {
         s_sim.step(dt);

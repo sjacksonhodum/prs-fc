@@ -9,7 +9,7 @@ static constexpr uint32_t PRE_N = (LOG_PRETRIGGER_MS * LOG_RATE_FLIGHT_HZ) / 100
 static uint8_t s_pre[PRE_N][64];
 static uint32_t s_preHead = 0, s_preCount = 0;
 static uint8_t s_seq = 0;
-static uint32_t s_lastSampleMs = 0, s_lastSlowMs = 0;
+static uint32_t s_lastSampleUs = 0, s_lastSlowMs = 0, s_lastImu = 0;
 static bool s_highRate = false;
 
 static void buildSample(uint8_t* rec) {
@@ -42,7 +42,7 @@ static void buildSample(uint8_t* rec) {
 
 namespace logger {
 
-void begin() { s_lastSampleMs = millis(); }
+void begin() { s_lastSampleUs = micros(); }
 
 bool active() { return flashlog::ok() && !flashlog::full() && !flashlog::erasing(); }
 
@@ -79,9 +79,14 @@ void event(uint8_t code, uint8_t sev, int32_t value, const char* text) {
 
 void poll() {
     if (!active()) return;
+    // One record per new IMU sample (so no duplicates and none skipped), at
+    // most LOG_RATE_FLIGHT_HZ.
+    uint32_t nowUs = micros();
+    if (R.imuSamples == s_lastImu && nowUs - s_lastSampleUs < 100000) return;   // (no IMU: still 10 Hz)
+    if (nowUs - s_lastSampleUs < 1000000UL / LOG_RATE_FLIGHT_HZ - 50) return;
+    s_lastImu = R.imuSamples;
+    s_lastSampleUs = nowUs;
     uint32_t now = millis();
-    if (now - s_lastSampleMs < 1000 / LOG_RATE_FLIGHT_HZ) return;
-    s_lastSampleMs = now;
 
     bool want = R.fc.inFlight() || R.forceLog;
     uint8_t rec[64];

@@ -75,6 +75,24 @@ export default {
           } }),
           h('span', { class: 'small muted' }, 'Sends these three profiles and the phase switching to the FC.')));
       }
+      // One click: the recommended Pad / Flight / Recovery layouts for this firmware, both modes.
+      root.append(h('div', { class: 'row', style: { gap: '8px', margin: '0 0 10px' } },
+        button('Use recommended layouts', { small: true, onClick: async () => {
+          if (!(await confirmDialog({ title: 'Replace all three layouts?', body: 'Pad, Flight and Recovery get the recommended layouts for this board, for analog and digital. Then Save to FC.', confirm: 'Replace' }))) return;
+          const els = elements();
+          const ctx = { units: fc.config.osd.units, name: 'ROCKET', rails: fc.config.power.rails, cells: fc.config.power.cells };
+          const presetFor = ['pad', 'flight', 'recovery'];
+          fc.set('osd.profiles', profiles().map((p, i) => ({
+            ...p, preset: presetFor[i] || p.preset,
+            layouts: {
+              analog: applyPreset(presetFor[i] || 'flight', OSD_SYSTEMS.analog[0], els, OSD_SAMPLE, ctx),
+              digital: applyPreset(presetFor[i] || 'flight', OSD_SYSTEMS.digital[0], els, OSD_SAMPLE, ctx),
+            },
+          })));
+          renderAll();
+          toast('Recommended layouts applied: click Save to FC', 'info');
+        } }),
+        h('span', { class: 'small muted' }, 'Pad check · Flight · Recovery, tuned for this board.')));
       root.append(notice(fc.config.osd.analogChip === false
         ? 'Profiles, switching and units save to the FC (Save to FC). No analog OSD chip answered on this board, so only digital (DJI) works.'
         : [fc.config.osd.layoutsSaved ? 'The FC draws these profiles. ' : 'The FC shows its built-in rocket screen until you Save to FC once; after that it draws these profiles. ',

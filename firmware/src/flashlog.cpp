@@ -63,7 +63,10 @@ static void programPage(uint32_t addr, const uint8_t* data, uint32_t n) {
     spi.beginTransaction(FLASH_SPI_SET);
     csLow();
     addrCmd(0x02, addr);
-    for (uint32_t i = 0; i < n; i++) spi.transfer(data[i]);
+    // One buffered transfer (the byte-by-byte loop cost ~6% CPU at 1 kHz logging).
+    static uint8_t tx[256];
+    memcpy(tx, data, n);
+    spi.transfer(tx, n);
     csHigh();
     spi.endTransaction();
     s_busy = true;

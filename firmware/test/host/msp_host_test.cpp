@@ -196,7 +196,7 @@ int main() {
     sendText("cfg_set_profiles", 0x5011, "{\"section\":\"osd\",\"data\":{\"mode\":\"digital\",\"switching\":{\"source\":\"phase\",\"fixed\":1,\"channel\":10,\"phase\":{\"SAFE\":0,\"PAD\":0,\"BOOST\":1,\"COAST\":1,\"APOGEE\":1,\"DROGUE\":2,\"MAIN\":2,\"LANDED\":2}},\"profiles\":["
         "{\"name\":\"Pad\",\"preset\":\"pad\",\"layouts\":{\"analog\":[{\"id\":\"armed\",\"x\":12,\"y\":6}],\"digital\":[{\"id\":\"armed\",\"x\":24,\"y\":8},{\"id\":\"rails\",\"x\":2,\"y\":2},{\"id\":\"nonsense\",\"x\":1,\"y\":1}]}},"
         "{\"name\":\"Flight\",\"layouts\":{\"analog\":[],\"digital\":[{\"id\":\"alt\",\"x\":2,\"y\":9}]}},"
-        "{\"name\":\"Recovery\",\"layouts\":{\"analog\":[],\"digital\":[{\"id\":\"gps_lat\",\"x\":2,\"y\":17},{\"id\":\"rec\",\"x\":40,\"y\":1}]}}]}}");
+        "{\"name\":\"Recovery\",\"layouts\":{\"analog\":[],\"digital\":[{\"id\":\"gps_lat\",\"x\":2,\"y\":17},{\"id\":\"rec\",\"x\":40,\"y\":1},{\"id\":\"pad_dir\",\"x\":20,\"y\":10},{\"id\":\"apogee\",\"x\":15,\"y\":2}]}}]}}");
     sendText("config_osd2", 0x5010, "osd");
     {
       OsdCanvas c;
@@ -207,6 +207,8 @@ int main() {
       osd_screens::setOverride(2);                        // "Show on FC": Recovery
       osd_screens::render(c, false);
       printf("osd_rec_row1 [%s]\n", c.row(1));
+      printf("osd_rec_row10 [%s]\n", c.row(10));
+      printf("osd_rec_row2 [%s]\n", c.row(2));
     }
     sendText("status_osd", 0x5005, "");
     sendText("cmd_osd_auto", 0x5020, "{\"cmd\":\"osd_profile\",\"profile\":null}");
