@@ -29,6 +29,7 @@ uint32_t micros() { return s_now * 1000; }
 namespace imu { const char* typeName() { return "MPU6000"; } }
 namespace gps { const char* statusText() { return "UBX 115200"; } }
 GPIO_TypeDef g_gpioB, g_gpioC, g_gpioE;
+namespace sys { void watchdogKick() {} }
 // in-memory settings store for src/pdb.cpp
 namespace store {
 static std::string s_blob;
@@ -174,6 +175,12 @@ int main() {
     sendText("loglist", 0x5030, "");
     uint8_t rd[8] = {1, 0, 0, 0, 0, 0, 0, 1};   // id 1, offset 0, len 256
     send("logread", 0x5031, rd, sizeof rd);
+    // Same read with a USB queue of only 64 B that drops overflow: must still arrive whole
+    Serial.strict = true;
+    Serial.room = 64;
+    send("logread_tight", 0x5031, rd, sizeof rd);
+    Serial.strict = false;
+    Serial.room = 127;
     sendText("cmd_arm", 0x5020, "{\"cmd\":\"arm\"}");
     printf("ran_cmd %d\n", s_lastCmd);
     sendText("cmd_findme", 0x5020, "{\"cmd\":\"buzzer\",\"pattern\":\"beacon\"}");

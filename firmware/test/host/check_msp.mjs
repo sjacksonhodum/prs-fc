@@ -90,7 +90,9 @@ assert.equal(lr.payload.length, 192, 'reads only the records that exist');
 const log = parseAnyLog(lr.payload);
 assert.equal(log.time.length, 3);
 assert.deepEqual([...log.columns.alt], [0, 1, 2]);
-ok('LOG_LIST / LOG_READ: raw flash records open in the Logs tab');
+const lt = one('logread_tight');
+assert.deepEqual([...lt.payload], [...lr.payload], 'log chunk intact through a tiny USB queue');
+ok('LOG_LIST / LOG_READ: raw flash records open in the Logs tab, intact through a full USB queue');
 
 assert.deepEqual(json('cmd_arm'), { ok: true, msg: 'arm OK' });
 assert.match(out, /ran_cmd 8\n/);

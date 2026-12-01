@@ -39,7 +39,14 @@ class FakeSerial : public Print {
  public:
   std::string out;
   size_t write(uint8_t c) override { out.push_back((char)c); return 1; }
-  using Print::write;
+  // strict: behave like the USB CDC core with a full queue: anything beyond
+  // `room` in one call is dropped (the host drains between calls).
+  bool strict = false;
+  size_t write(const uint8_t* b, size_t n) override {
+    if (strict && n > (size_t)room) n = room;
+    for (size_t i = 0; i < n; i++) out.push_back((char)b[i]);
+    return n;
+  }
   void flush() {}
   int room = 127;                      // stm32duino default CDC queue (2 x 64 B) minus one
   int availableForWrite() { return room; }
