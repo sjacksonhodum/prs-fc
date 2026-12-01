@@ -404,8 +404,11 @@ void config(JsonOut& j, const char* only) {
         .key("ublox").vbool(GPS_CONFIGURE_UBLOX).close('}');
   }
   if (want("blackbox")) {
-    j.key("blackbox").open('{').key("rateFlightHz").vint(LOG_RATE_FLIGHT_HZ).key("ratePadHz").vint(LOG_RATE_PAD_HZ)
-        .key("preTriggerMs").vint(LOG_PRETRIGGER_MS).close('}');
+    // What this firmware actually does (config.h), in the configurator's terms
+    j.key("blackbox").open('{').key("enabled").vbool(true).key("device").vstr("flash")
+        .key("startOn").vstr("launch").key("stopOn").vstr("landed").key("stopDelayS").vint(0)
+        .key("rateFlightHz").vint(LOG_RATE_FLIGHT_HZ).key("rateDescentHz").vint(LOG_RATE_FLIGHT_HZ).key("ratePadHz").vint(LOG_RATE_PAD_HZ)
+        .key("preTriggerMs").vint(LOG_PRETRIGGER_MS).key("preTriggerS").vint(LOG_PRETRIGGER_MS / 1000).key("whenFull").vstr("stop").close('}');
   }
   if (want("telemetry")) {
     j.key("telemetry").open('{').key("crsf").open('{').key("enabled").vbool(LINK_MODE != LINK_MODE_LORA)
