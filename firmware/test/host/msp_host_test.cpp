@@ -153,6 +153,8 @@ int main() {
     R.link.lq = 100;
     R.link.rssiDbm = -40;
     R.loopAvgUs = 250;
+    R.cpuPct = 23;
+    R.imuHz = 500;
 
     pdb::earlyInit();
     pdb::begin();

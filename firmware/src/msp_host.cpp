@@ -184,11 +184,10 @@ void buildTelemetry(uint8_t* out) {
   p.f32(fc.maxVelMs());
   p.f32(fc.maxAccG());
   p.u32(fc.flightTimeMs(now));
-  // Load: the main loop's average time as a share of a 1 ms budget (the loop
-  // free-runs at several kHz; this rises as work like flash writes, OSD and
-  // GPS parsing takes longer). 100 = a loop took 1 ms or more on average.
-  p.u8((uint8_t)min<uint32_t>(100, (R.loopAvgUs + 5) / 10));
-  p.u16(R.loopAvgUs ? (uint16_t)min<uint32_t>(65535, 1000000UL / R.loopAvgUs) : 0);
+  p.u8(R.cpuPct);                                        // share of each second spent working (main.cpp serviceLoadStats)
+  // "Loop" in the configurator = the flight-control rate (IMU samples fused per
+  // second). The free-running main loop rate is in STATUS / CLI "status".
+  p.u16((uint16_t)min<uint32_t>(65535, R.imuHz));
   p.f32(0);                                              // MCU temperature not read
   for (int i = 0; i < 8; i++) p.u16(0);                  // no servo outputs
   p.u8(io::inputMask());
@@ -287,6 +286,8 @@ void status(JsonOut& j) {
   j.key("padDistM").vnum(R.padDistM, 0);
   j.key("padBearingDeg").vnum(R.padBearingDeg, 0);
   j.key("loopAvgUs").vint(R.loopAvgUs);
+  j.key("loopHz").vint(R.loopHz);
+  j.key("cpuPct").vint(R.cpuPct);
   j.key("loopMaxUs").vint(R.loopMaxUs);
   j.close('}');
 }
