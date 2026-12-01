@@ -196,6 +196,169 @@ export const WIDGETS = {
     },
   },
 
+  // One place to arm, record and switch the power board, with the rocket's
+  // answer shown right under each control. Works over USB and LoRa alike.
+  control: {
+    title: 'Rocket control', w: 5, h: 11, min: { w: 4, h: 7 },
+    render(el, api) {
+      const { gs, fc } = api;
+      const pending = {};                       // control -> command log entry
+      let recSince = null;
+      let outKey = '';
+
+      const statusPill = h('span', { class: 'ctl-pill' });
+      const phaseEl = h('span', { class: 'ctl-phase' });
+      const recPill = h('span', { class: 'ctl-pill ctl-rec' });
+      const viaEl = h('div', { class: 'ctl-via' });
+
+      const run = async (key, cmd, arg, label) => {
+        try {
+          pending[key] = await gs.send(cmd, arg, label);
+        } catch (e) {
+          pending[key] = { state: `refused: ${e.message}`, at: Date.now() };
+        }
+        paint();
+      };
+      const feedback = (key) => h('div', { class: 'ctl-fb', dataset: { key } });
+      const paintFeedback = (node) => {
+        const e = pending[node.dataset.key];
+        if (!e) return fill(node);
+        const age = Date.now() - e.at;
+        const st = String(e.state || '');
+        const done = st === 'ACK' || st === 'done' || st === 'pong';
+        const refused = st.startsWith('refused');
+        if ((done || refused) && age > 8000) { delete pending[node.dataset.key]; return fill(node); }
+        node.className = ['ctl-fb', done && 'ok', refused && 'err'].filter(Boolean).join(' ');
+        fill(node, done ? '✓ Confirmed by the rocket'
+          : refused ? `✗ Refused: ${st.replace(/^refused:\s*/, '')}`
+          : age > 6000 ? 'No answer yet. Out of range, or the radio is busy: it keeps retrying for a few seconds.'
+          : 'Sending… waiting for the rocket to confirm');
+      };
+
+      // ---- arm: hold to arm, click to disarm
+      const holdMs = 1000;
+      const holdFill = h('span', { class: 'hold-fill' });
+      const armBtn = h('button', { type: 'button', class: 'ctl-big ctl-arm' }, holdFill, h('span', { class: 'hold-label' }, 'Hold to arm'));
+      let holdT = null, holdRaf = 0;
+      const stopHold = () => { clearTimeout(holdT); cancelAnimationFrame(holdRaf); holdFill.style.width = '0'; armBtn.classList.remove('holding'); };
+      armBtn.addEventListener('pointerdown', (e) => {
+        if (armBtn.disabled) return;
+        armBtn.setPointerCapture?.(e.pointerId);
+        const t0 = performance.now();
+        armBtn.classList.add('holding');
+        const step = () => { holdFill.style.width = `${Math.min(100, ((performance.now() - t0) / holdMs) * 100)}%`; holdRaf = requestAnimationFrame(step); };
+        step();
+        holdT = setTimeout(() => { stopHold(); run('arm', 'arm', 0, 'Arm'); }, holdMs);
+      });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => armBtn.addEventListener(ev, stopHold));
+      armBtn.addEventListener('keydown', async (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
+          e.preventDefault();
+          if (await confirmDialog({ title: 'Arm the rocket?', body: 'Launch ready: recording starts. The FC only accepts it on the pad.', confirm: 'Arm', danger: true })) run('arm', 'arm', 0, 'Arm');
+        }
+      });
+      const disarmBtn = h('button', { type: 'button', class: 'ctl-big ctl-disarm', onclick: () => run('arm', 'disarm', 0, 'Disarm') }, 'Disarm');
+      const armHint = h('div', { class: 'ctl-hint' });
+      const armFb = feedback('arm');
+
+      // ---- recording: one toggle
+      const recBtn = h('button', { type: 'button', class: 'ctl-big ctl-recbtn', onclick: () => {
+        const on = !!gs.state.recording;
+        run('rec', on ? 'rec_stop' : 'rec_start', 0, on ? 'Stop recording' : 'Start recording');
+      } });
+      const recHint = h('div', { class: 'ctl-hint' });
+      const recFb = feedback('rec');
+
+      const outBox = h('div', { class: 'ctl-outputs' });
+      el.append(
+        h('div', { class: 'ctl-status' }, statusPill, phaseEl, recPill),
+        viaEl,
+        h('div', { class: 'ctl-row' },
+          h('div', { class: 'ctl-block' }, h('div', { class: 'ctl-label' }, 'Launch ready'), armBtn, disarmBtn, armHint, armFb),
+          h('div', { class: 'ctl-block' }, h('div', { class: 'ctl-label' }, 'Recording'), recBtn, recHint, recFb)),
+        h('div', { class: 'ctl-label' }, 'Power outputs'),
+        outBox);
+
+      const outputsCfg = () => {
+        let pdb = fc.config?.power?.pdb ? fc.config.power.rails : null;
+        if (pdb) localStorage.setItem(PDB_KEY, JSON.stringify(pdb.map(({ id, name, short, record, boot }) => ({ id, name, short, record, boot }))));
+        else pdb = JSON.parse(localStorage.getItem(PDB_KEY) || 'null');
+        return pdb;
+      };
+
+      function paint() {
+        const s = gs.state;
+        const u = gs.uplink();
+        const heard = gs.age('phase') < 5000;
+        const armed = !!s.armed;
+        // status line
+        statusPill.className = ['ctl-pill', !heard ? 'none' : armed ? 'armed' : 'safe'].join(' ');
+        text(statusPill, !heard ? 'NO DATA' : armed ? 'ARMED' : 'SAFE');
+        // SAFE pill already says it; phase 0 on this firmware = booting / calibrating
+        text(phaseEl, !heard || s.phase == null ? 'Waiting for the rocket' : s.phase === 0 ? 'Calibrating: keep it still' : PHASE_LABEL[PHASES[s.phase]] || '');
+        if (s.recording && !recSince) recSince = Date.now();
+        if (!s.recording) recSince = null;
+        recPill.className = ['ctl-pill', 'ctl-rec', s.recording ? 'on' : 'off'].join(' ');
+        const secs = recSince ? Math.floor((Date.now() - recSince) / 1000) : 0;
+        text(recPill, s.recording ? `● REC ${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}` : 'Not recording');
+        const name = { usb: 'USB (instant)', lora: gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa: the rocket confirms each command', elrs: 'ELRS radio bridge' }[u];
+        viaEl.className = ['ctl-via', !u && 'warn'].filter(Boolean).join(' ');
+        text(viaEl, u ? `Commands go over ${name}` : 'No link to send commands. Connect the FC by USB or the LoRa ground radio (Links widget).');
+
+        // arm
+        armBtn.hidden = armed;
+        disarmBtn.hidden = !armed;
+        armBtn.disabled = disarmBtn.disabled = !u;
+        const onPad = s.phase === 1;
+        text(armHint, armed ? 'Recording runs while armed. Disarm stops it (on the ground only).'
+          : !heard ? 'Hold the button for 1 second.'
+          : onPad ? 'Hold for 1 second. Starts recording; launch detection runs either way.'
+          : s.phase === 0 ? 'Arming works once calibration finishes and it shows On pad.'
+          : `Arming works on the pad only (now: ${PHASE_LABEL[PHASES[s.phase]] || '—'}).`);
+        paintFeedback(armFb);
+
+        // recording
+        recBtn.disabled = !u;
+        recBtn.classList.toggle('on', !!s.recording);
+        text(recBtn, s.recording ? '■ Stop recording' : '● Start recording');
+        const pdb = outputsCfg();
+        const recNames = (pdb || []).filter((r) => r.record).map((r) => r.name);
+        text(recHint, recNames.length ? `Turns on ${recNames.join(', ')} and the DJI air unit records.` : 'The DJI air unit records while this is on.');
+        paintFeedback(recFb);
+
+        // outputs
+        const outs = s.outputs || (s.rails && gs.src.rails === 'usb' ? s.rails.slice(0, 5).map((v) => v === 2) : null);
+        const key = JSON.stringify(pdb?.map((r) => [r.id, r.name, r.record, r.boot]));
+        if (key !== outKey) {
+          outKey = key;
+          fill(outBox, !pdb ? h('div', { class: 'ctl-hint' }, 'Connect the FC by USB once so the configurator learns the output names.')
+            : pdb.map((r) => {
+              const sw = h('button', { type: 'button', role: 'switch', class: 'ctl-switch', dataset: { id: r.id } }, h('span', { class: 'ctl-knob' }));
+              sw.onclick = () => {
+                const on = sw.getAttribute('aria-checked') === 'true';
+                run(`out${r.id}`, 'output', r.id | (on ? 0 : 0x100), `${r.name} ${on ? 'off' : 'on'}`);
+              };
+              return h('div', { class: 'ctl-out' },
+                h('div', { class: 'ctl-out-name' }, h('b', r.name),
+                  h('span', { class: 'ctl-tag' }, `CH${r.id}${r.record ? ' · on while recording' : r.boot === 'on' ? ' · on at power-up' : ''}`)),
+                feedback(`out${r.id}`), sw);
+            }));
+        }
+        for (const sw of outBox.querySelectorAll('.ctl-switch')) {
+          const on = outs ? !!outs[Number(sw.dataset.id) - 1] : false;
+          sw.setAttribute('aria-checked', String(on));
+          sw.disabled = !u || !outs;
+          sw.title = !outs ? 'State unknown until the rocket is heard' : on ? 'On: click to switch off' : 'Off: click to switch on';
+        }
+        outBox.querySelectorAll('.ctl-fb').forEach(paintFeedback);
+      }
+      api.onState(paint);
+      api.on('command', paint);
+      api.on('links', paint);
+      api.on('tick', paint);
+    },
+  },
+
   commands: {
     title: 'Commands', w: 5, h: 4, min: { w: 3, h: 3 },
     render(el, api) {
@@ -220,23 +383,8 @@ export const WIDGETS = {
         const loraSerial = u === 'lora' && api.gs.links.lora.mode === 'serial';
         for (const { c, b } of cmdBtns) b.disabled = ((u === 'elrs' || loraSerial) && !c.elrs) || (u === 'lora' && !loraSerial && c.lora === false);
         osdBtn.disabled = u === 'elrs' || loraSerial;
-        // Over USB the FC answers directly. Over the radio (Foxeer firmware:
-        // arming = launch ready, no pyro) the ACK arrives in the command log.
-        const radio = (u === 'lora' || u === 'elrs') && api.gs.links[u].mode === 'serial';
-        const armCmd = async (key) => {
-          if (radio) return send(key);
-          const r = await api.fc.command(key);
-          toast(r.msg, r.ok ? (key === 'arm' ? 'warn' : 'ok') : 'error');
-        };
-        fill(armRow, (api.fc.connected || radio) && [
-          button('Arm', { small: true, variant: 'danger', onClick: async () => {
-            const body = api.fc.readOnly || radio
-              ? `Launch ready: recording starts, and a DJI air unit with auto-record starts recording. Disarm stops it.${radio ? ' Sent over the radio; the FC only accepts it on the pad.' : ''}`
-              : 'Pyro channels become live. Arming works over USB only, never over the radio.';
-            if (!(await confirmDialog({ title: 'Arm flight computer?', body, confirm: 'Arm', danger: true, hold: 900 }))) return;
-            await armCmd('arm');
-          } }),
-          button('Disarm', { small: true, onClick: () => armCmd('disarm') })]);
+        // Arm / disarm live in the Rocket control widget.
+        fill(armRow);
         fill(logEl, api.gs.cmdLog.slice(0, 4).map((c) => h('div', { class: 'gs-cmd' }, h('span', { class: 'mono muted' }, new Date(c.at).toLocaleTimeString([], { hourCycle: 'h23' })), h('span', c.label), h('span', { class: 'muted' }, `${c.via} · ${c.state}`))));
       };
       paint();
@@ -269,9 +417,8 @@ export const WIDGETS = {
             h('span', { class: ['chip', gs.state.recording ? 'chip-rec' : 'muted'], title: 'Recording (DVR channels + DJI air unit)' }, gs.state.recording ? '● REC' : 'Not recording'),
             pdb.map((x) => {
               const on = !!outs[x.id - 1];
-              const b = h('button', { type: 'button', class: ['chip-toggle', on && 'on'], title: `${x.name}: ${on ? 'on' : 'off'}${x.record ? ' · on while recording' : ''}. Click to switch ${on ? 'off' : 'on'}.` }, x.name);
-              b.onclick = () => api.gs.send('output', x.id | (on ? 0 : 0x100), `${x.name} ${on ? 'off' : 'on'}`).catch((e) => toast(e.message, 'error'));
-              return b;
+              // display only: switch outputs in the Rocket control widget
+              return h('span', { class: ['chip-toggle', on && 'on'], style: { cursor: 'default' }, title: `${x.name}: ${on ? 'on' : 'off'}${x.record ? ' · on while recording' : ''}` }, x.name);
             }));
         }
         last = '';

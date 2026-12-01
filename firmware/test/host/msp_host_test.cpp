@@ -13,6 +13,8 @@
 #include "logrec.h"
 #include "console.h"
 #include "pdb.h"
+#include "osd_screens.h"
+#include "osd_layout.h"
 #include "json_util.h"
 #include "io_core.h"
 #include "msp_host.h"
@@ -44,6 +46,8 @@ bool applyJson(const char* js) {
   char v[16];
   if (jsonStr(js, "mode", v, sizeof v)) s_analog = !strcmp(v, "analog");
   if (jsonStr(js, "analogSystem", v, sizeof v)) s_sys = !strcmp(v, "PAL") ? 1 : !strcmp(v, "NTSC") ? 2 : 0;
+  char err[80];
+  osd_screens::applyJson(js, err, sizeof err);        // the real profile parser
   return true;
 }
 bool save() { return true; }
@@ -70,7 +74,9 @@ bool frameStat(int i, FrameInfo& out) {
     return true;
 }
 }
+uint16_t Rocket::flags() const { return armed ? proto::F_ARMED : 0; }
 namespace flashlog {
+uint8_t usedPercent() { return 9; }
 uint32_t usedRecords() { return 3; }
 uint32_t queued() { return 0; }
 uint32_t capacityRecords() { return 16u * 1024 * 1024 / 64; }
@@ -186,6 +192,24 @@ int main() {
     sendText("cfg_set_other", 0x5011, "{\"section\":\"flight\",\"data\":{}}");
     sendText("cfg_set_osd", 0x5011, "{\"section\":\"osd\",\"data\":{\"mode\":\"analog\",\"analogSystem\":\"NTSC\",\"units\":\"metric\"}}");
     sendText("config_osd", 0x5010, "osd");
+    // OSD profiles from the configurator: Pad / Flight / Recovery, switched by phase
+    sendText("cfg_set_profiles", 0x5011, "{\"section\":\"osd\",\"data\":{\"mode\":\"digital\",\"switching\":{\"source\":\"phase\",\"fixed\":1,\"channel\":10,\"phase\":{\"SAFE\":0,\"PAD\":0,\"BOOST\":1,\"COAST\":1,\"APOGEE\":1,\"DROGUE\":2,\"MAIN\":2,\"LANDED\":2}},\"profiles\":["
+        "{\"name\":\"Pad\",\"preset\":\"pad\",\"layouts\":{\"analog\":[{\"id\":\"armed\",\"x\":12,\"y\":6}],\"digital\":[{\"id\":\"armed\",\"x\":24,\"y\":8},{\"id\":\"rails\",\"x\":2,\"y\":2},{\"id\":\"nonsense\",\"x\":1,\"y\":1}]}},"
+        "{\"name\":\"Flight\",\"layouts\":{\"analog\":[],\"digital\":[{\"id\":\"alt\",\"x\":2,\"y\":9}]}},"
+        "{\"name\":\"Recovery\",\"layouts\":{\"analog\":[],\"digital\":[{\"id\":\"gps_lat\",\"x\":2,\"y\":17},{\"id\":\"rec\",\"x\":40,\"y\":1}]}}]}}");
+    sendText("config_osd2", 0x5010, "osd");
+    {
+      OsdCanvas c;
+      c.setSize(53, 20);
+      osd_screens::render(c, false);                      // calibrating -> SAFE -> profile 1 (Pad)
+      printf("osd_pad_row8 [%s]\n", c.row(8));
+      printf("osd_pad_row2 [%s]\n", c.row(2));
+      osd_screens::setOverride(2);                        // "Show on FC": Recovery
+      osd_screens::render(c, false);
+      printf("osd_rec_row1 [%s]\n", c.row(1));
+    }
+    sendText("status_osd", 0x5005, "");
+    sendText("cmd_osd_auto", 0x5020, "{\"cmd\":\"osd_profile\",\"profile\":null}");
     uint8_t glyph[55] = {0x41};
     send("font_write", 0x5060, glyph, sizeof glyph);
     send("font_short", 0x5060, glyph, 10);

@@ -245,6 +245,13 @@ export class FcClient extends Emitter {
     this.emit('saved');
   }
 
+  // Save one section even if nothing changed here (e.g. the first time the
+  // OSD layouts go to a board that has never had them).
+  async saveSection(section) {
+    this.dirty.add(section);
+    return this.save();
+  }
+
   async reloadConfig() {
     this.config = withDefaults(await this.request(CMD.CONFIG_GET, encodeText(''), { json: true }));
     this.remote = structuredClone(this.config);

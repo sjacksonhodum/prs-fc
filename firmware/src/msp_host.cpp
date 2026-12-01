@@ -13,6 +13,7 @@
 #include "imu.h"
 #include "gps.h"
 #include "osd.h"
+#include "osd_screens.h"
 #include "link.h"
 #include "flashlog.h"
 #include "logger.h"
@@ -41,7 +42,7 @@ constexpr const char* BOARD_ID = "FOXEER_H743";
 constexpr const char* READ_ONLY =
     "Settings are compiled into this firmware. Edit firmware/include/config.h and reflash.";
 constexpr size_t TELEMETRY_SIZE = 220;     // web/src/shared/telemetry.js
-constexpr size_t RX_MAX = 3072;            // larger requests are drained and refused
+constexpr size_t RX_MAX = 6144;            // larger requests are drained and refused
 constexpr uint32_t ACTIVE_MS = 3000;
 
 // ---- configurator phase indices (constants.js PHASES)
@@ -64,7 +65,7 @@ uint32_t s_lastRxMs = 0;
 uint16_t s_streamHz = 0;
 uint32_t s_lastStreamMs = 0;
 
-char s_json[4096];
+char s_json[8192];
 
 // Bounded print sink for CLI output.
 class BufPrint : public Print {
@@ -222,7 +223,7 @@ void fcInfo(JsonOut& j) {
   // Only these keys of each writable section are used (the rest is compiled in).
   j.key("writableKeys").open('{');
   if (PDB_ENABLED) j.key("power").open('[').vstr("rails").close(']');
-  j.key("osd").open('[').vstr("mode").vstr("analogSystem").vstr("units").close(']');
+  j.key("osd").open('[').vstr("mode").vstr("analogSystem").vstr("units").vstr("profiles").vstr("switching").close(']');
   j.close('}');
   j.key("imu").vstr(imu::typeName());
   j.close('}');
@@ -248,8 +249,8 @@ void status(JsonOut& j) {
   j.key("buzzer").vstr(R.findMe ? "beacon" : "off");
   j.key("gpsRateHz").vint(GPS_RATE_HZ);
   j.key("osdMessage").vnull();
-  j.key("osdProfile").vint(0);
-  j.key("osdOverride").vbool(false);
+  j.key("osdProfile").vint(osd_screens::activeProfile());
+  j.key("osdOverride").vbool(osd_screens::overridden());
   j.key("osdFont").vnull();
   j.key("ledOverrides").open('[').close(']');
   j.key("ioEdges").open('[');
@@ -417,7 +418,9 @@ void config(JsonOut& j, const char* only) {
     j.key("osd").open('{').key("enabled").vbool(true).key("mode").vstr(osd::analogMode() ? "analog" : "digital")
         .key("analogSystem").vstr(sys == 2 ? "NTSC" : sys == 1 ? "PAL" : "auto")
         .key("analogChip").vbool(osd::analogPresent()).key("digitalSystem").vstr("dji")
-        .key("units").vstr(osd::metric() ? "metric" : "imperial").close('}');
+        .key("units").vstr(osd::metric() ? "metric" : "imperial");
+    osd_screens::configJson(j);
+    j.close('}');
   }
   if (want("leds")) {
     j.key("leds").open('{').key("enabled").vbool(false).close('}');
@@ -463,6 +466,15 @@ void command(const char* js) {
   else if (!strcmp(cmd, "findme")) { jsonStr(js, "state", st, sizeof st); c.cmd = CMD_FINDME; c.arg = strcmp(st, "off") ? 1 : 0; }
   else if (!strcmp(cmd, "sim_flight")) { c.cmd = CMD_SIM_START; c.key = DANGER_KEY; }
   else if (!strcmp(cmd, "ping")) c.cmd = CMD_PING;
+  else if (!strcmp(cmd, "osd_profile")) {
+    // "Show on FC": preview a profile on the goggles until the next arm (null = automatic)
+    flightCmd = false;
+    long prof = -1;
+    if (!jsonNum(js, "profile", prof)) prof = -1;
+    osd_screens::setOverride((int)prof);
+    if (prof >= 0) snprintf(msg, sizeof msg, "OSD shows profile %ld until the next arm", prof + 1);
+    else snprintf(msg, sizeof msg, "OSD profile back to automatic");
+  }
   else if (!strcmp(cmd, "rail") || !strcmp(cmd, "output")) {
     long ch = 0;
     jsonNum(js, "rail", ch) || jsonNum(js, "id", ch);
