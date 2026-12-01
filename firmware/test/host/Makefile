@@ -13,7 +13,7 @@ run: test_core
 
 # The configurator bridge (src/msp_host.cpp) on the PC, checked with the web
 # configurator's own parsers. Needs Node 18+.
-MSP_SRCS := msp_host_test.cpp ../../src/msp_host.cpp ../../src/pdb.cpp $(wildcard $(SRC_DIR)/*.cpp)
+MSP_SRCS := msp_host_test.cpp ../../src/msp_host.cpp ../../src/pdb.cpp ../../src/osd_screens.cpp $(wildcard $(SRC_DIR)/*.cpp)
 msp_host_test: $(MSP_SRCS) ../../src/*.h ../../include/*.h stubs/Arduino.h
 	$(CXX) -std=gnu++17 -O1 -Wall -Wno-unused-parameter -fsanitize=address,undefined -Istubs -I../../include -I../../src -I$(SRC_DIR) $(MSP_SRCS) -o $@ -lm
 

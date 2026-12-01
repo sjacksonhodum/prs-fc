@@ -15,20 +15,31 @@ const GAP = 12;
 
 const L = (type, x, y, w, h) => ({ i: `${type}-${x}-${y}`, type, x, y, w, h });
 export const PRESETS = {
-  flight: { label: 'Flight', items: [L('hero', 0, 0, 12, 2), L('phase', 0, 2, 12, 1), L('alt_chart', 0, 3, 7, 4), L('link', 7, 3, 5, 4), L('vs_chart', 0, 7, 7, 3), L('commands', 7, 7, 5, 4), L('map', 0, 10, 7, 5), L('recovery', 7, 11, 5, 3), L('gps', 7, 14, 5, 3), L('sim', 0, 15, 7, 3), L('power', 7, 17, 5, 3), L('attitude', 0, 18, 7, 4), L('events', 7, 20, 5, 3)] },
-  video: { label: 'Video', items: [L('video', 0, 0, 8, 7), L('hero', 8, 0, 4, 4), L('link', 8, 4, 4, 3), L('phase', 0, 7, 12, 1), L('alt_chart', 0, 8, 6, 3), L('commands', 6, 8, 6, 4), L('map', 0, 11, 6, 4)] },
-  recovery: { label: 'Recovery', items: [L('map', 0, 0, 8, 7), L('gps', 8, 0, 4, 3), L('link', 8, 3, 4, 4), L('commands', 0, 7, 6, 4), L('recovery', 6, 7, 6, 3), L('power', 6, 10, 6, 3)] },
-  bench: { label: 'Bench', items: [L('sim', 0, 0, 5, 4), L('attitude', 5, 0, 7, 4), L('hero', 0, 4, 12, 2), L('alt_chart', 0, 6, 6, 3), L('acc_chart', 6, 6, 6, 3), L('events', 0, 9, 6, 3), L('commands', 6, 9, 6, 4)] },
+  flight: { label: 'Flight', items: [L('hero', 0, 0, 12, 2), L('phase', 0, 2, 12, 1),
+    L('alt_chart', 0, 3, 7, 4), L('vs_chart', 0, 7, 7, 3), L('map', 0, 10, 7, 5), L('sim', 0, 15, 7, 3), L('attitude', 0, 18, 7, 4),
+    L('link', 7, 3, 5, 4), L('control', 7, 7, 5, 11), L('commands', 7, 18, 5, 4), L('recovery', 7, 22, 5, 3), L('gps', 7, 25, 5, 3), L('power', 7, 28, 5, 3), L('events', 0, 22, 7, 3)] },
+  video: { label: 'Video', items: [L('video', 0, 0, 8, 7), L('hero', 8, 0, 4, 4), L('link', 8, 4, 4, 3), L('phase', 0, 7, 12, 1), L('alt_chart', 0, 8, 6, 3), L('control', 6, 8, 6, 11), L('commands', 6, 19, 6, 4), L('map', 0, 11, 6, 4)] },
+  recovery: { label: 'Recovery', items: [L('map', 0, 0, 8, 7), L('gps', 8, 0, 4, 3), L('link', 8, 3, 4, 4), L('control', 0, 7, 6, 11), L('commands', 0, 18, 6, 4), L('recovery', 6, 7, 6, 3), L('power', 6, 10, 6, 3)] },
+  bench: { label: 'Bench', items: [L('sim', 0, 0, 5, 4), L('attitude', 5, 0, 7, 4), L('hero', 0, 4, 12, 2), L('alt_chart', 0, 6, 6, 3), L('acc_chart', 6, 6, 6, 3), L('events', 0, 9, 6, 3), L('control', 6, 9, 6, 11), L('commands', 6, 20, 6, 4)] },
 };
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s?.items?.length) return s.items.filter((it) => WIDGETS[it.type]);
+    if (s?.items?.length) {
+      const items = s.items.filter((it) => WIDGETS[it.type]);
+      // Saved before the Rocket control widget existed: add it once, below the rest.
+      if (!s.hasControl && !items.some((it) => it.type === 'control')) {
+        const y = Math.max(0, ...items.map((it) => it.y + it.h));
+        items.push(L('control', 0, y, 5, 11));
+      }
+      localStorage.setItem(KEY, JSON.stringify({ items, hasControl: true }));
+      return items;
+    }
   } catch {}
   return structuredClone(PRESETS.flight.items);
 }
-const persist = (items) => { try { localStorage.setItem(KEY, JSON.stringify({ items })); } catch {} };
+const persist = (items) => { try { localStorage.setItem(KEY, JSON.stringify({ items, hasControl: true })); } catch {} };
 
 export default {
   id: 'dashboard',

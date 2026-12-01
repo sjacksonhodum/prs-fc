@@ -19,7 +19,7 @@ const { PHASE, SENSOR, FLAG } = await web('shared/constants.js');
 const out = execFileSync(path.join(here, 'msp_host_test'), { encoding: 'utf8' });
 const replies = {};
 const lines = {};
-for (const line of out.trim().split('\n').filter((l) => !/^(pdb_boot|ran_cmd) /.test(l))) {
+for (const line of out.trim().split('\n').filter((l) => !/^(pdb_boot|ran_cmd|osd_\w+) /.test(l))) {
   const [label, hex = ''] = line.split(' ');
   lines[label] = hex;
   const frames = [];
@@ -133,7 +133,7 @@ assert.equal(one('cfg_set_other').dir, DIR_ERROR, 'other sections stay compiled 
 ok('power board: defaults, names / power-up / recording saved on the FC, fixed pins, rail command');
 
 assert.deepEqual(info.writableSections, ['power', 'osd']);
-assert.deepEqual(info.writableKeys.osd, ['mode', 'analogSystem', 'units']);
+assert.deepEqual(info.writableKeys.osd, ['mode', 'analogSystem', 'units', 'profiles', 'switching']);
 assert.equal(cfg.osd.mode, 'digital');
 assert.deepEqual(json('cfg_set_osd'), { ok: true });
 const osdBack = json('config_osd').osd;
@@ -143,6 +143,24 @@ assert.equal(osdBack.analogChip, true);
 assert.equal(one('font_write').payload.length, 0, 'font character written');
 assert.equal(one('font_short').dir, DIR_ERROR, 'malformed font write refused');
 ok('OSD: analog / digital and PAL / NTSC saved on the FC, font upload to the analog chip');
+
+assert.equal(json('config_osd').osd.layoutsSaved, false, 'built-in screen until layouts are saved');
+assert.deepEqual(json('cfg_set_profiles'), { ok: true });
+const o2 = json('config_osd2').osd;
+assert.equal(o2.layoutsSaved, true);
+assert.deepEqual(o2.profiles.map((p) => p.name), ['Pad', 'Flight', 'Recovery']);
+assert.deepEqual(o2.profiles[0].layouts.digital, [{ id: 'armed', x: 24, y: 8 }, { id: 'rails', x: 2, y: 2 }], 'unknown element ids dropped');
+assert.deepEqual(o2.profiles[2].layouts.digital.map((e) => e.id), ['gps_lat', 'rec']);
+assert.equal(o2.switching.phase.DROGUE, 2);
+const row = (k) => (out.match(new RegExp(`^${k} \\[(.*)\\]$`, 'm')) || [])[1] || '';
+assert.equal(row('osd_pad_row8').slice(24, 28), 'SAFE', 'Pad profile drawn while on the ground');
+assert.match(row('osd_pad_row2'), /^  VTX\* NCAM- DVR- OUT4- OUT5-/, 'power board channels (CH2 renamed earlier) in the rails element');
+assert.match(row('osd_rec_row1'), /REC OFF/, 'Show on FC switches to Recovery');
+const so = json('status_osd');
+assert.equal(so.osdProfile, 2);
+assert.equal(so.osdOverride, true);
+assert.match(json('cmd_osd_auto').msg, /automatic/);
+ok('OSD profiles: saved from the OSD tab, drawn by phase, Show on FC override, unknown elements dropped');
 assert.equal(t.cpu, 23, 'CPU load from the main loop stats');
 ok('TELEMETRY: CPU load is live');
 assert.equal(one('unknown').dir, DIR_ERROR);

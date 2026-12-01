@@ -60,6 +60,7 @@ The receiver can move to T1/R1, T2/R2 or T3/R3 and the air unit to T1/R1 or the 
 - **Digital (DJI O3/O4, WTFOS, Walksnail, HDZero):** MSP DisplayPort on `OSD_UART`. This always runs.
 - **Analog:** the onboard AT7456E on SPI1 (SCK PA5, MISO PA6, MOSI PA7, CS PA4, read from this board's Betaflight config). Camera video goes into the **CAM** pad and comes out of the **VTX** pad with the overlay.
 - **Settings:** the configurator's OSD tab sets **Analog / Digital HD**, the analog system (Auto / PAL / NTSC) and units, then *Save to FC*. In digital mode the analog overlay is off and video passes through clean. The screen is the same fixed rocket layout in both modes: 30 columns on analog, 53 on DJI.
+- **Profiles:** the OSD tab's Pad / Flight / Recovery layouts and the phase switching are saved to the FC (*Save to FC*, or *Save layouts to FC* the first time). Each profile has an analog and a digital layout, and the FC draws whichever the flight phase selects (`src/osd_screens.cpp`). *Show on FC* previews a profile until the next arm. Until layouts are saved, the built-in rocket screen is shown.
 - **Fonts:** characters are ASCII, matching the Betaflight font these boards ship with. If analog text looks wrong, upload a font from the OSD tab (MSP `OSD_FONT_WRITE`).
 - **Check from the CLI:** `osd` shows whether the chip is found, which standard it detected, and whether the camera signal is present.
 

@@ -34,6 +34,7 @@
 #include "io_core.h"
 #include "msp_host.h"
 #include "pdb.h"
+#include "osd_screens.h"
 
 using namespace proto;
 
@@ -89,6 +90,7 @@ void postEvent(EventCode code, EventSeverity sev, int32_t value, const char* fmt
     va_end(ap);
     link::queueEvent(e);
     logger::event(code, sev, value, e.text);
+    osd_screens::note(e.text);               // the OSD "message" element
 
     // Flight events also drive the Programmer (arm/disarm edges come from io::poll).
     switch (code) {
@@ -156,6 +158,7 @@ bool runCommand(const CommandMsg& c, const char* src) {
         if (c.arg != 0 && st != FlightState::PAD) { ok = false; why = "NOT ON PAD"; break; }
         if (c.arg == 0 && !ground) { ok = false; why = "IN FLIGHT"; break; }
         R.armed = c.arg != 0;
+        if (R.armed) osd_screens::onArm();   // "Show on FC" preview ends at arm
         postEvent(R.armed ? EV_ARMED : EV_DISARMED, SEV_INFO, 0, R.armed ? "ARMED" : "DISARMED");
         break;
     case CMD_ERASE_LOG:

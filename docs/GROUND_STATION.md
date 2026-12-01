@@ -25,6 +25,17 @@ The Ground station tab is a widget grid fed by up to three links at once. It wor
 
 **Which value is shown.** Each value remembers which link it came from and how old it is ("LoRa · 1.2 s ago"). When two links carry the same value, the better one wins (USB, then LoRa, then ELRS) as long as it's fresh. A lower link takes over after 1.5 s of silence. Stale values turn grey.
 
+## Rocket control widget
+
+This is the one place to make the rocket do things. It works over USB or LoRa.
+- **Status:** SAFE or ARMED, the flight phase, and REC with a timer.
+- **Hold to arm:** hold the button for 1 second. Arming means launch ready, and recording starts. It turns into **Disarm** once armed. Arming only works on the pad; the hint under the button says why when it can't.
+- **Start / Stop recording:** a single toggle. The hint says what will record: the power-board channels marked "on while recording", plus the DJI air unit.
+- **Power outputs:** a switch per power-board channel, showing its name and whether it comes on at power-up or with recording.
+- **Feedback:** under every control you see *Sending…*, then **✓ Confirmed by the rocket**, or **✗ Refused: reason**. Over LoRa the ground radio keeps retrying for a few seconds.
+
+The output names are learned from the FC over USB and remembered, so a LoRa-only session shows them too. The Commands widget holds the rest: ping, locator beeper, zero altitude and logging.
+
 ## Radio commands (LoRa)
 
 The **Commands** widget sends these over the LoRa ground radio:

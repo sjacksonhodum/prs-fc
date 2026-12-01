@@ -1,4 +1,5 @@
 #include "osd_analog.h"
+#include "osd_screens.h"
 #include "settings_store.h"
 #include "json_util.h"
 #include "osd.h"
@@ -208,7 +209,8 @@ static void handleRequest(uint8_t cmd, const uint8_t* p, uint8_t len) {
 static void render() {
     OsdData d{};
     fillOsdData(d);
-    osdRender(d, canvas);
+    // The configurator's profile for this phase, or the built-in rocket screen
+    if (!osd_screens::render(canvas, false)) osdRender(d, canvas);
     for (int r = 0; r < canvas.rows(); r++) {
         uint32_t h = canvas.rowHash(r);
         if (h != s_rowHash[r]) { s_rowHash[r] = h; s_rowDirty[r] = true; }
@@ -276,6 +278,7 @@ void begin() {
     // The chip is set up either way: in digital mode its overlay is just off,
     // so camera video passes through clean.
     if (osd_analog::begin(s_set.system)) osd_analog::setEnabled(s_set.mode == 1);
+    osd_screens::begin();
 }
 
 bool analogMode() { return s_set.mode == 1; }
@@ -293,10 +296,13 @@ bool applyJson(const char* js) {
         osd_analog::begin(s_set.system);
         osd_analog::setEnabled(s_set.mode == 1);
     }
+    char err[80] = "";
+    osd_screens::applyJson(js, err, sizeof err);
+    s_needClear = true;
     return true;
 }
 
-bool save() { return store::save(OSD_KIND, &s_set, sizeof s_set); }
+bool save() { return store::save(OSD_KIND, &s_set, sizeof s_set) && osd_screens::save(); }
 
 bool writeFontChar(uint8_t code, const uint8_t* d) { return osd_analog::writeChar(code, d); }
 
@@ -342,7 +348,7 @@ void poll() {
         OsdData d{};
         fillOsdData(d);
         acanvas.setSize(osd_analog::COLS, osd_analog::rows());
-        osdRender(d, acanvas);
+        if (!osd_screens::render(acanvas, true)) osdRender(d, acanvas);
         osd_analog::update(acanvas);
     }
 }

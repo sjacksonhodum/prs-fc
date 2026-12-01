@@ -66,14 +66,20 @@ export default {
     root.append(pageHeader('OSD', 'Drag to place. Arrow keys nudge, Delete removes.',
       segmented({ path: 'osd.mode', options: [['analog', 'Analog'], ['digital', 'Digital HD']], onChange: () => { ui.selected = null; renderSystemSel(); renderAll(); } }),
       systemSel));
-    // Foxeer firmware: mode, analog system and units are saved to the FC; the
-    // screen itself is the firmware's own fixed rocket layout.
+    // Foxeer firmware: layouts, switching, mode, analog system and units save to the FC.
     if (fc.info?.writableKeys?.osd) {
+      if (!fc.config.osd.layoutsSaved && fc.config.osd.analogChip !== false) {
+        root.append(h('div', { class: 'row', style: { gap: '8px', margin: '0 0 10px' } },
+          button('Save layouts to FC', { variant: 'primary', small: true, icon: 'check', onClick: async () => {
+            try { await fc.saveSection('osd'); toast('OSD profiles saved: the FC now draws them', 'ok'); } catch (e) { toast(`Save failed: ${e.message}`, 'error'); }
+          } }),
+          h('span', { class: 'small muted' }, 'Sends these three profiles and the phase switching to the FC.')));
+      }
       root.append(notice(fc.config.osd.analogChip === false
-        ? 'Analog / digital, PAL / NTSC and units save to the FC (Save to FC). No analog OSD chip answered on this board, so only digital (DJI) works.'
-        : 'Analog / digital, PAL / NTSC and units save to the FC (Save to FC). The screen is the firmware\'s fixed rocket layout (state, altitude, speed, GPS, warnings), in 30 columns on analog and 53 on DJI; the layout editor below is a preview only. Digital air units keep working in analog mode.', 'info'));
+        ? 'Profiles, switching and units save to the FC (Save to FC). No analog OSD chip answered on this board, so only digital (DJI) works.'
+        : [fc.config.osd.layoutsSaved ? 'The FC draws these profiles. ' : 'The FC shows its built-in rocket screen until you Save to FC once; after that it draws these profiles. ',
+          'Profile 1–3 follow the flight phase (or a fixed profile; a TX switch isn\'t wired on this firmware, so it uses the phase map). "Show on FC" previews a profile on the goggles until the next arm.'].join(''), 'info'));
     }
-
     // ---------------------------------------------------------------- element list
     const listBody = h('div', { class: 'osd-list' });
     const renderList = () => {
