@@ -69,6 +69,10 @@ struct Rocket {
     uint8_t errorCount = 0;
     uint8_t imuType = 0;
     uint32_t loopMaxUs = 0, loopAvgUs = 0;
+    uint8_t cpuPct = 0;          // share of each second spent doing work (beyond an empty loop pass)
+    uint32_t loopHz = 0;         // loop passes per second (free-running, can be 100k+)
+    uint32_t imuHz = 0;          // flight-control rate: IMU samples fused per second (~500)
+    uint32_t imuSamples = 0;
 
     uint16_t flags() const;
     void noteError() { if (errorCount < 255) errorCount++; }

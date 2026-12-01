@@ -209,6 +209,33 @@ static void onLinkCommand(const CommandMsg& c) {
     runCommand(c, "RADIO");
 }
 
+// ------------------------------------------------------------- CPU load
+// The loop never sleeps, so "busy" = time spent beyond an empty pass. Each
+// second: load = sum(pass time - fastest pass) / elapsed. Idle passes add
+// ~0; IMU reads, flash writes, OSD and GPS work add their real time.
+static void serviceLoadStats(uint32_t t0, uint32_t dt) {
+    static uint32_t winStart = 0, n = 0, minDt = 0xFFFFFFFF, idle = 0, imu0 = 0;
+    static uint64_t sum = 0;
+    sum += dt;
+    n++;
+    if (dt < minDt) minDt = dt;
+    uint32_t span = micros() - winStart;
+    if (span < 1000000) return;
+    uint32_t base = idle ? min(idle, minDt) : minDt;
+    uint64_t busy = sum > (uint64_t)n * base ? sum - (uint64_t)n * base : 0;
+    R.cpuPct = (uint8_t)min<uint64_t>(100, (busy * 100 + span / 2) / span);
+    R.loopHz = (uint32_t)((uint64_t)n * 1000000 / span);
+    R.loopAvgUs = (uint32_t)(sum / n);
+    R.imuHz = (uint32_t)((uint64_t)(R.imuSamples - imu0) * 1000000 / span);
+    imu0 = R.imuSamples;
+    idle = minDt;
+    winStart = micros();
+    sum = 0;
+    n = 0;
+    minDt = 0xFFFFFFFF;
+    (void)t0;
+}
+
 // -------------------------------------------------------------- recording
 // Recording = the power-board channels marked "on while recording" (DVR,
 // cameras) + the DJI air unit, which records while we report ARMED to it.
@@ -251,6 +278,7 @@ static void serviceImu(uint32_t nowUs) {
     if (nowUs - s_lastImuUs < 2000) return;              // 500 Hz
     float dt = (nowUs - s_lastImuUs) * 1e-6f;
     s_lastImuUs = nowUs;
+    R.imuSamples++;
     if (dt > 0.05f) dt = 0.002f;                          // after a stall
 
     if (R.sim) {
@@ -483,5 +511,5 @@ void loop() {
 
     uint32_t dt = micros() - t0;
     if (dt > R.loopMaxUs) R.loopMaxUs = dt;
-    R.loopAvgUs = (R.loopAvgUs * 63 + dt) / 64;
+    serviceLoadStats(t0, dt);
 }

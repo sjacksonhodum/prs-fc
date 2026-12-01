@@ -29,6 +29,8 @@ static void printStatus() {
                   sys::resetReasonName(R.resetReason), (unsigned long)(now / 1000));
     OUT.printf("state %-8s armed=%d sim=%d warm=%d  loop avg %luus max %luus\r\n", stateName(fc.state()), R.armed,
                   R.sim, R.warmRestart, (unsigned long)R.loopAvgUs, (unsigned long)R.loopMaxUs);
+    OUT.printf("CPU  load %u%%  main loop %lu passes/s  flight control %lu Hz\r\n", R.cpuPct, (unsigned long)R.loopHz,
+               (unsigned long)R.imuHz);
     OUT.printf("IMU  %-9s ok=%d err=%lu  acc %.2f %.2f %.2f m/s2  axial %.2fg tilt %.1f\r\n", imu::typeName(),
                   R.imuOk, (unsigned long)imu::errors(), fc.lastAcc[0], fc.lastAcc[1], fc.lastAcc[2], fc.axialG(),
                   fc.tiltDeg());
