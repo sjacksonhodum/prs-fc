@@ -5,6 +5,8 @@ import { toast, confirmDialog } from '../ui/toast.js';
 import { LineChart } from '../ui/chart.js';
 import { createMap } from '../ui/map.js';
 import { parseAnyLog as parseLog } from '../shared/prs3.js';
+
+export const OPEN_LATEST = 'prs.openLatestLog';
 import { PHASES, PHASE_LABEL } from '../shared/constants.js';
 
 // Chart groups: one unit per chart (no dual axes).
@@ -84,6 +86,11 @@ export default {
           ? h('table', { class: 'table' }, h('thead', h('tr', h('th', 'Log'), h('th', 'Recorded'), h('th', { class: 'n' }, 'Duration'), h('th', { class: 'n' }, 'Max alt'), h('th', { class: 'n' }, 'Size'), h('th', ''))), tbody)
           : emptyState('No logs yet', 'Logs appear here after the blackbox records a session.')));
       listHost.style.marginBottom = '12px';
+      // "View latest log" on the Logging tab: open it straight away
+      if (sessionStorage.getItem(OPEN_LATEST) && res.logs.length) {
+        sessionStorage.removeItem(OPEN_LATEST);
+        fetchLog(res.logs[res.logs.length - 1], 'view');
+      }
     }
 
     async function fetchLog(l, action) {
