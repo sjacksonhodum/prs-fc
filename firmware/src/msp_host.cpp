@@ -82,6 +82,27 @@ class BufPrint : public Print {
 };
 
 // ---- reply writer
+// Write all of it, but only as much as the USB queue has room for at a time:
+// a full queue makes the core drop the rest after USB_CDC_TRANSMIT_TIMEOUT,
+// which corrupted big replies (4 KB log chunks) when the host was a bit late.
+static bool writeAll(const uint8_t* p, size_t n) {
+  uint32_t t0 = millis();
+  while (n) {
+    int room = Serial.availableForWrite();
+    if (room <= 0) {
+      if (millis() - t0 > 1000) return false;       // host stopped reading
+      sys::watchdogKick();
+      continue;
+    }
+    size_t k = n < (size_t)room ? n : (size_t)room;
+    size_t w = Serial.write(p, k);
+    p += w;
+    n -= w;
+    if (w) t0 = millis();
+  }
+  return true;
+}
+
 void reply(uint16_t cmd, const uint8_t* p, size_t n, bool error = false) {
   if (n > 0xFFFF) n = 0xFFFF;
   uint8_t h[8] = {'$', 'X', (uint8_t)(error ? '!' : '>'), 0, (uint8_t)(cmd & 0xFF), (uint8_t)(cmd >> 8),
@@ -89,9 +110,9 @@ void reply(uint16_t cmd, const uint8_t* p, size_t n, bool error = false) {
   uint8_t c = 0;
   for (int i = 3; i < 8; i++) c = crc8(c, h[i]);
   for (size_t i = 0; i < n; i++) c = crc8(c, p[i]);
-  Serial.write(h, 8);
-  if (n) Serial.write(p, n);
-  Serial.write(&c, 1);
+  if (!writeAll(h, 8)) return;
+  if (n && !writeAll(p, n)) return;
+  writeAll(&c, 1);
 }
 void replyText(uint16_t cmd, const char* s, bool error = false) { reply(cmd, (const uint8_t*)s, strlen(s), error); }
 void replyJson(uint16_t cmd, const JsonOut& j) { reply(cmd, (const uint8_t*)j.c_str(), j.size()); }

@@ -282,14 +282,15 @@ export class FcClient extends Emitter {
 
   async readLog(id, size, onProgress = () => {}) {
     const out = new Uint8Array(size);
-    const chunk = 4096;
+    // 2 KB per request: half the FC's USB queue, so a reply never waits on the host
+    const chunk = 2048;
     for (let off = 0; off < size; ) {
       const p = new Uint8Array(8);
       const dv = new DataView(p.buffer);
       dv.setUint16(0, id, true);
       dv.setUint32(2, off, true);
       dv.setUint16(6, Math.min(chunk, size - off), true);
-      const data = await this.request(CMD.LOG_READ, p, { timeout: 2000, retries: 2 });
+      const data = await this.request(CMD.LOG_READ, p, { timeout: 3000, retries: 4 });
       if (!data.length) break;
       out.set(data, off);
       off += data.length;
