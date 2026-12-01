@@ -98,9 +98,14 @@
 #define BATTERY_CELLS      0        // 0 = autodetect from voltage at boot
 
 // ------------------------------------------------------------------- logging
-#define LOG_RATE_FLIGHT_HZ 100      // during BOOST/COAST/DESCENT
-#define LOG_RATE_PAD_HZ    2        // on the pad / landed
-#define LOG_PRETRIGGER_MS  1500     // high-rate samples kept from BEFORE launch
+// In flight every IMU sample is logged: the IMU runs at 1 kHz (IMU_RATE_HZ),
+// so 1000 records/s x 64 B = 64 KB/s. The 16 MB flash holds ~4.3 minutes of
+// in-flight logging (a 4000 ft flight is ~1.5-3 min): download + erase the
+// log between flights. Pad/landed records add ~2 MB per hour.
+#define IMU_RATE_HZ        1000     // IMU read + sensor fusion rate (sensor ODR is 1 kHz)
+#define LOG_RATE_FLIGHT_HZ 1000     // during BOOST/COAST/DESCENT (= every IMU sample)
+#define LOG_RATE_PAD_HZ    10       // on the pad / landed
+#define LOG_PRETRIGGER_MS  2000     // full-rate samples kept from BEFORE launch (128 KB RAM)
 
 // ---------------------------------------------------------------- watchdog
 #define WATCHDOG_TIMEOUT_MS 1500

@@ -24,7 +24,7 @@ Or flash from the browser: `cd ../web && npm run firmware:release`, then the **F
 | `lib/RocketCore/` | Hardware-independent core: flight logic, Kalman, AHRS, CRSF, rocket protocol, MSP, OSD layout, log format (unit-tested on the PC) |
 | `src/main.cpp` | Main loop: sensors → flight computer → link, OSD, logger, I/O, console |
 | `src/imu.* baro.* gps.* power.* beeper.*` | Drivers: MPU6000 / MPU6500 / ICM42688P (SPI2), DPS310 (I2C1), u-blox / NMEA GPS (UART6), ADC, buzzer |
-| `src/flashlog.* logger.*` | W25Q128 16 MB append-only log, 100 Hz in flight, 1.5 s pre-launch |
+| `src/flashlog.* logger.*` | W25Q128 16 MB append-only log: every IMU sample in flight (1 kHz, ~4.3 min of flight per 16 MB), 10 Hz on the pad, 2 s of full-rate pre-launch history. Download + erase between flights |
 | `src/link.*` | **Radio link** (LoRa radio by default, or an ELRS receiver): telemetry down, commands up. See "Radio link" below |
 | `src/osd.*` | MSP DisplayPort OSD for DJI O3 / O4, Vista, Walksnail, HDZero |
 | `src/system.*` | Watchdog, reset cause, warm restart from RTC backup registers, DFU jump |

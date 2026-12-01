@@ -78,6 +78,25 @@ const BASE_ELEMENTS = [
   { id: 'gps_lat', label: 'Latitude', group: 'GPS', render: (d) => d.lat.toFixed(7) },
   { id: 'gps_lon', label: 'Longitude', group: 'GPS', render: (d) => d.lon.toFixed(7) },
   { id: 'home_dist', label: 'Distance to pad', group: 'GPS', render: (d, c) => { const m = c.home ? haversine(c.home.lat, c.home.lon, d.lat, d.lon) : 0; const a = unit(c, m); return `PAD ${a.v.toFixed(0)}${a.u}`; } },
+  {
+    // distance + compass direction from the pad: walk that way (recovery)
+    id: 'pad_dir', label: 'Distance + direction to pad', group: 'GPS', placeholder: 'PAD 420M SW',
+    render: (d, c) => {
+      if (!c.home || !(d.lat || d.lon)) return 'PAD --';
+      const m = haversine(c.home.lat, c.home.lon, d.lat, d.lon);
+      const a = unit(c, m);
+      const r = Math.PI / 180;
+      const y = Math.sin((d.lon - c.home.lon) * r) * Math.cos(d.lat * r);
+      const x = Math.cos(c.home.lat * r) * Math.sin(d.lat * r) - Math.sin(c.home.lat * r) * Math.cos(d.lat * r) * Math.cos((d.lon - c.home.lon) * r);
+      const brg = (Math.atan2(y, x) / r + 360) % 360;
+      return `PAD ${a.v.toFixed(0)}${a.u} ${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(brg / 45) % 8]}`;
+    },
+  },
+  {
+    // shows once apogee is detected, then stays
+    id: 'apogee', label: 'Apogee summary', group: 'Flight', placeholder: 'APOGEE 1161M @15.1S',
+    render: (d, c) => { if (!d.apogeeMs) return ''; const a = unit(c, d.maxAlt); return `APOGEE ${a.v.toFixed(0)}${a.u} @${(d.apogeeMs / 1000).toFixed(1)}S`; },
+  },
   { id: 'gspeed', label: 'Ground speed', group: 'GPS', render: (d, c) => { const s = speed(c, d.gspeed); return `SPD ${s.v.toFixed(0)}${s.u}`; } },
   { id: 'baro_temp', label: 'Baro temperature', group: 'System', render: (d) => `${d.baroTemp.toFixed(0)}°C` },
   { id: 'mcu_temp', label: 'MCU temperature', group: 'System', render: (d) => `MCU ${d.mcuTemp.toFixed(0)}°C` },
@@ -120,7 +139,7 @@ export function tiltDeg(q) {
 const MAX_WIDTH = {
   craft_name: 16, armed: 6, phase: 6, alt: 11, vspeed: 9, max_alt: 10, max_vel: 12, acc: 9, tilt: 9, flight_timer: 8,
   vbat: 6, cell: 8, current: 6, mah: 7, system_state: 10, rec: 10, rec_timeout: 13, log: 12, rssi: 7, lq: 6, snr: 7,
-  gps_sats: 9, gps_lat: 11, gps_lon: 12, home_dist: 10, gspeed: 10, baro_temp: 5, mcu_temp: 8, clock: 8, warnings: 13, message: 16,
+  gps_sats: 9, gps_lat: 11, gps_lon: 12, home_dist: 10, pad_dir: 14, apogee: 20, gspeed: 10, baro_temp: 5, mcu_temp: 8, clock: 8, warnings: 13, message: 16,
 };
 for (const e of BASE_ELEMENTS) if (MAX_WIDTH[e.id]) e.maxWidth = MAX_WIDTH[e.id];
 
@@ -162,32 +181,32 @@ export const OSD_PRESETS = {
   },
   flight: {
     label: 'Flight',
-    desc: 'Full in-flight telemetry around the edges, clear centre.',
+    desc: 'Altitude, speed, g and timer around the edges, clear centre. Apogee summary appears at the top.',
     items: [
-      ['craft_name', 'tl', 0], ['rec', 'tr', 0],
+      ['phase', 'tl', 0], ['rec', 'tr', 0], ['apogee', 'tc', 1],
       ['alt', 'ml', -1], ['vspeed', 'ml', 0], ['acc', 'ml', 1],
       ['max_alt', 'mr', -1], ['flight_timer', 'mr', 0], ['tilt', 'mr', 1],
-      ['lq', 'bl', 1], ['rssi', 'bl', 0], ['vbat', 'br', 1], ['gps_sats', 'br', 0],
-      ['warnings', 'mc', 2], ['message', 'mc', 3], ['phase', 'bc', 0], ['crosshair', 'mc', 0],
+      ['warnings', 'mc', 3], ['message', 'mc', 4],
+      ['vbat', 'bl', 0], ['lq', 'br', 0], ['gps_sats', 'bc', 0],
     ],
   },
   pad: {
     label: 'Pad check',
-    desc: 'Everything you verify before launch: pyro, rails, link, storage.',
+    desc: 'Before launch: armed, GPS, ground link, battery, log space, outputs.',
     items: [
-      ['armed', 'mc', -2], ['pyro', 'tl', 0], ['rails', 'tl', 1], ['system_state', 'tl', 2],
-      ['gps_sats', 'tr', 0], ['lq', 'tr', 1], ['rssi', 'tr', 2],
-      ['vbat', 'bl', 1], ['cell', 'bl', 0], ['log', 'br', 1], ['rec_timeout', 'br', 0],
-      ['warnings', 'mc', 0], ['baro_temp', 'mc', 2],
+      ['craft_name', 'tl', 0], ['rec', 'tr', 0], ['gps_sats', 'tr', 1], ['lq', 'tr', 2], ['rssi', 'tr', 3],
+      ['armed', 'mc', -2], ['warnings', 'mc', 0],
+      ['rails', 'bc', 2],
+      ['cell', 'bl', 1], ['vbat', 'bl', 0], ['log', 'br', 1], ['clock', 'br', 0], ['phase', 'bc', 0],
     ],
   },
   recovery: {
     label: 'Recovery',
-    desc: 'Big coordinates and distance for walking to the landing site.',
+    desc: 'Walk to it: distance + direction from the pad, coordinates, apogee.',
     items: [
-      ['phase', 'tc', 0], ['alt', 'tl', 0], ['vspeed', 'tl', 1], ['vbat', 'tr', 0], ['lq', 'tr', 1],
-      ['gps_lat', 'bl', 1], ['gps_lon', 'bl', 0], ['home_dist', 'br', 1], ['gps_sats', 'br', 0],
-      ['rails', 'mc', 3], ['message', 'mc', 0],
+      ['phase', 'tc', 0], ['rec', 'tr', 0], ['apogee', 'tc', 1], ['flight_timer', 'tl', 0],
+      ['pad_dir', 'mc', -1], ['message', 'mc', 1],
+      ['gps_lat', 'bl', 1], ['gps_lon', 'bl', 0], ['gps_sats', 'br', 1], ['vbat', 'br', 0],
     ],
   },
   power: {
@@ -228,5 +247,5 @@ export const OSD_SAMPLE = {
   vbat: 7.86, current: 1.24, mah: 182, rails: [2, 2, 1, 0, 0, 0, 0, 0], pyroCont: 0b0011, pyroFired: 0,
   recElapsed: 83000, recRemain: 217000, logUsed: 2.1e6, logTotal: 16.7e6,
   rssi: -64, lq: 100, snr: 9, sats: 14, fix: 3, lat: 40.8812345, lon: -119.1212345, gspeed: 6.1,
-  baroTemp: 23.6, mcuTemp: 41.2, tFlight: 9400, ioIn: 1, ioOut: 0, dvr: 1,
+  baroTemp: 23.6, mcuTemp: 41.2, tFlight: 9400, ioIn: 1, ioOut: 0, dvr: 1, apogeeMs: 15100,
 };
