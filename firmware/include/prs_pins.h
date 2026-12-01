@@ -38,6 +38,7 @@ static const char* const PRS_RESERVED[] = {
   "PA11", "PA12",                          // USB
   "PD2", "PC13", "PC2", "PC3",             // beeper, status LED, ADC
   "PB0", "PB1", "PB4", "PB5", "PE0",       // power board on the ESC connector (src/pdb.h); PB0 = its PYRO
+  "PA4", "PA5", "PA6", "PA7",              // analog OSD chip on SPI1 (src/osd_analog.h)
 };
 
 // "PB0" -> Arduino pin number, or NC (0xFFFFFFFF) when invalid or reserved.

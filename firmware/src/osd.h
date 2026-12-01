@@ -12,4 +12,15 @@ void poll();
 bool linked();          // air unit has polled us recently
 void report(Print& out);   // console "osd": link diagnostics
 void command(const char* arg, Print& out);   // console "osd ...": diagnostics + runtime tweaks
+
+// Settings saved on the FC (configurator OSD tab: mode, analog system, units).
+// Analog = the onboard AT7456E overlay (osd_analog.h); the DJI/MSP path runs
+// in both modes, so a digital air unit keeps working either way.
+bool analogMode();
+uint8_t analogSystem();             // 0 auto, 1 PAL, 2 NTSC
+bool metric();
+bool analogPresent();
+bool applyJson(const char* osdSectionJson);
+bool save();
+bool writeFontChar(uint8_t code, const uint8_t* data54);
 }

@@ -13,6 +13,7 @@
 #include "logrec.h"
 #include "console.h"
 #include "pdb.h"
+#include "json_util.h"
 #include "io_core.h"
 #include "msp_host.h"
 
@@ -31,6 +32,22 @@ namespace store {
 static std::string s_blob;
 size_t load(uint32_t, void* out, size_t cap) { size_t n = std::min(cap, s_blob.size()); memcpy(out, s_blob.data(), n); return n; }
 bool save(uint32_t, const void* d, size_t n) { s_blob.assign((const char*)d, n); return true; }
+}
+// OSD settings stub (osd.cpp needs the UART + SPI hardware)
+namespace osd {
+static bool s_analog = false; static uint8_t s_sys = 0; static int s_fontWrites = 0;
+bool analogMode() { return s_analog; }
+uint8_t analogSystem() { return s_sys; }
+bool metric() { return true; }
+bool analogPresent() { return true; }
+bool applyJson(const char* js) {
+  char v[16];
+  if (jsonStr(js, "mode", v, sizeof v)) s_analog = !strcmp(v, "analog");
+  if (jsonStr(js, "analogSystem", v, sizeof v)) s_sys = !strcmp(v, "PAL") ? 1 : !strcmp(v, "NTSC") ? 2 : 0;
+  return true;
+}
+bool save() { return true; }
+bool writeFontChar(uint8_t, const uint8_t*) { s_fontWrites++; return true; }
 }
 namespace link {
 // Radio passthrough stub: an echoing radio that answers "# OK <what it got>"
@@ -165,6 +182,11 @@ int main() {
     sendText("cmd_rail", 0x5020, "{\"cmd\":\"rail\",\"rail\":4,\"state\":\"on\"}");
     printf("ran_cmd %d\n", s_lastCmd);
     sendText("cfg_set_other", 0x5011, "{\"section\":\"flight\",\"data\":{}}");
+    sendText("cfg_set_osd", 0x5011, "{\"section\":\"osd\",\"data\":{\"mode\":\"analog\",\"analogSystem\":\"NTSC\",\"units\":\"metric\"}}");
+    sendText("config_osd", 0x5010, "osd");
+    uint8_t glyph[55] = {0x41};
+    send("font_write", 0x5060, glyph, sizeof glyph);
+    send("font_short", 0x5060, glyph, 10);
     sendText("unknown", 0x5fff, "");
     uint8_t hz[2] = {30, 0};
     send("stream_set", 0x5003, hz, 2);

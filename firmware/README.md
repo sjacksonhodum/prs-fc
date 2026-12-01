@@ -55,6 +55,14 @@ Or flash from the browser: `cd ../web && npm run firmware:release`, then the **F
 
 The receiver can move to T1/R1, T2/R2 or T3/R3 and the air unit to T1/R1 or the DJI plug: `RX_UART` / `OSD_UART` in `config.h`. The motor-pad map was read out of this board's own Betaflight config.
 
+## OSD: digital and analog
+
+- **Digital (DJI O3/O4, WTFOS, Walksnail, HDZero):** MSP DisplayPort on `OSD_UART`. This always runs.
+- **Analog:** the onboard AT7456E on SPI1 (SCK PA5, MISO PA6, MOSI PA7, CS PA4, read from this board's Betaflight config). Camera video goes into the **CAM** pad and comes out of the **VTX** pad with the overlay.
+- **Settings:** the configurator's OSD tab sets **Analog / Digital HD**, the analog system (Auto / PAL / NTSC) and units, then *Save to FC*. In digital mode the analog overlay is off and video passes through clean. The screen is the same fixed rocket layout in both modes: 30 columns on analog, 53 on DJI.
+- **Fonts:** characters are ASCII, matching the Betaflight font these boards ship with. If analog text looks wrong, upload a font from the OSD tab (MSP `OSD_FONT_WRITE`).
+- **Check from the CLI:** `osd` shows whether the chip is found, which standard it detected, and whether the camera signal is present.
+
 ## Power distribution board (ESC connector)
 
 `PDB_ENABLED` in `config.h` (default on) drives the rocket power board (rev A) through the 8-pin ESC connector (`src/pdb.cpp`):

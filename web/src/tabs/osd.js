@@ -1,6 +1,6 @@
 import { h, text, fill } from '../ui/dom.js';
 import { panel, field, select, toggle, segmented, button, number, textInput } from '../ui/components.js';
-import { pageHeader, onTelemetry } from '../ui/page.js';
+import { pageHeader, onTelemetry, notice } from '../ui/page.js';
 import { confirmDialog, toast } from '../ui/toast.js';
 import { OSD_SYSTEMS, OSD_PRESETS, OSD_SAMPLE, osdGrid, osdElements, elementWidth, elementText, applyPreset } from '../shared/osd.js';
 import { FLAG, PHASES, PHASE_LABEL } from '../shared/constants.js';
@@ -66,6 +66,13 @@ export default {
     root.append(pageHeader('OSD', 'Drag to place. Arrow keys nudge, Delete removes.',
       segmented({ path: 'osd.mode', options: [['analog', 'Analog'], ['digital', 'Digital HD']], onChange: () => { ui.selected = null; renderSystemSel(); renderAll(); } }),
       systemSel));
+    // Foxeer firmware: mode, analog system and units are saved to the FC; the
+    // screen itself is the firmware's own fixed rocket layout.
+    if (fc.info?.writableKeys?.osd) {
+      root.append(notice(fc.config.osd.analogChip === false
+        ? 'Analog / digital, PAL / NTSC and units save to the FC (Save to FC). No analog OSD chip answered on this board, so only digital (DJI) works.'
+        : 'Analog / digital, PAL / NTSC and units save to the FC (Save to FC). The screen is the firmware\'s fixed rocket layout (state, altitude, speed, GPS, warnings), in 30 columns on analog and 53 on DJI; the layout editor below is a preview only. Digital air units keep working in analog mode.', 'info'));
+    }
 
     // ---------------------------------------------------------------- element list
     const listBody = h('div', { class: 'osd-list' });

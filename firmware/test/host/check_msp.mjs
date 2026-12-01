@@ -111,7 +111,7 @@ ok('RADIO_PT: bytes reach the LoRa radio, its reply comes back');
 
 // Power board (src/pdb.cpp, real code with stubbed GPIO)
 assert.match(out, /^pdb_boot 2 1$/m, 'at power-up only CH1 (VTX, PB1) is on; PB0 (pyro) stays low');
-assert.deepEqual(info.writableSections, ['power']);
+
 const rails0 = cfg.power.rails;
 assert.deepEqual(rails0.map((r) => [r.id, r.name, r.short, r.pin, r.boot, r.record]), [
   [1, 'Video TX', 'VTX', 'PB1', 'on', false], [2, 'Output 2', 'OUT2', 'PC2', 'off', false], [3, 'DVR', 'DVR', 'PE0', 'off', true],
@@ -131,6 +131,20 @@ assert.equal(saved[2].name, 'DVR', 'channels not in the request keep their setti
 assert.match(out, /ran_cmd 11\n/, 'rail command -> CMD_OUTPUT');
 assert.equal(one('cfg_set_other').dir, DIR_ERROR, 'other sections stay compiled in');
 ok('power board: defaults, names / power-up / recording saved on the FC, fixed pins, rail command');
+
+assert.deepEqual(info.writableSections, ['power', 'osd']);
+assert.deepEqual(info.writableKeys.osd, ['mode', 'analogSystem', 'units']);
+assert.equal(cfg.osd.mode, 'digital');
+assert.deepEqual(json('cfg_set_osd'), { ok: true });
+const osdBack = json('config_osd').osd;
+assert.equal(osdBack.mode, 'analog');
+assert.equal(osdBack.analogSystem, 'NTSC');
+assert.equal(osdBack.analogChip, true);
+assert.equal(one('font_write').payload.length, 0, 'font character written');
+assert.equal(one('font_short').dir, DIR_ERROR, 'malformed font write refused');
+ok('OSD: analog / digital and PAL / NTSC saved on the FC, font upload to the analog chip');
+assert.ok(t.cpu > 0 && t.cpu <= 100, `CPU load reported (${t.cpu})`);
+ok('TELEMETRY: CPU load is live');
 assert.equal(one('unknown').dir, DIR_ERROR);
 assert.equal(one('stream_set').payload.length, 0);
 ok('CLI, unknown command error, STREAM_SET');
