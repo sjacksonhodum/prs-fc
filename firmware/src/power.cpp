@@ -6,6 +6,7 @@ static uint32_t s_lastMs = 0;
 static uint32_t s_lowSinceMs = 0;
 static bool s_first = true;
 static uint32_t s_cellDetectMs = 0;
+static uint8_t s_candidate = 0;
 
 namespace power {
 
@@ -37,9 +38,18 @@ void poll(PowerState& p) {
     p.current += (i - p.current) * 0.2f;
     p.mah += p.current * dt * (1000.0f / 3600.0f);
 
-    if (p.cells == 0 && now > s_cellDetectMs) {
-        if (BATTERY_CELLS > 0) p.cells = BATTERY_CELLS;
-        else if (p.vbat > 2.5f) p.cells = (uint8_t)((p.vbat / 4.35f) + 0.999f);   // ceil
+    // Cell count. Below 5 V there is no pack (USB only: the input reads ~4 V
+    // through the board), so don't guess. A pack plugged in after USB, or a
+    // different pack, is picked up once its voltage has been steady for 1.5 s.
+    if (BATTERY_CELLS > 0) p.cells = BATTERY_CELLS;
+    else if (p.vbat < 4.5f) { p.cells = 0; s_cellDetectMs = now + 1500; }
+    else if (p.vbat > 5.0f) {
+        uint8_t n = (uint8_t)((p.vbat / 4.35f) + 0.999f);   // ceil: 4.35 V = a full LiHV cell
+        if (n != p.cells) {
+            if (s_candidate != n) { s_candidate = n; s_cellDetectMs = now + 1500; }
+            // only ever go UP on its own: a sagging pack must not turn 4S into 3S mid-flight
+            else if (now > s_cellDetectMs && n > p.cells) p.cells = n;
+        } else s_candidate = n;
     }
     // Low battery: sustained 5 s below threshold (ignores sag spikes).
     if (p.cells > 0 && p.vbat / p.cells < CELL_LOW_V) {
