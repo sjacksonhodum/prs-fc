@@ -116,6 +116,7 @@ export class FcBridgeTransport {
     }
     this.closed = false;
   }
+  recover() { return this.fc.reBridge?.(); }
   async write(bytes) {
     // Idle for 30 s (settings panel left open), the FC went back to normal: re-enter.
     if (!this.fc.bridged) await this.fc.radioBridge(this.onBytes);
@@ -306,9 +307,10 @@ export class RadioConsole {
         // A noisy wire: keep lines short (each one is less likely to be hit).
         const bad = this.otaStats.lost + this.otaStats.crc;
         if (bad > 8 && bad > this.otaStats.chunks / 20) maxNow = Math.min(maxNow, 192);
-        if (++misses >= 12 && probes < 4) {
+        if (++misses >= 12 && probes < 6) {
           // Long silence: is the radio still there and still in the update?
           probes++;
+          if (await this.transport.recover?.()) this.otaStats.rebridged = (this.otaStats.rebridged || 0) + 1;
           let id = null;
           for (let k = 0; k < 4 && !id; k++) id = await this.request('ID?', (l) => (/PRS-LORA/.test(l) ? l : null), 1200).catch(() => null);
           if (id) { misses = 0; continue; }           // alive: carry on from here

@@ -103,6 +103,23 @@ export class FcClient extends Emitter {
     return !!this.#borrow;
   }
   writeRaw(bytes) { this.#bridgeMs = Date.now(); return this.transport.write(bytes); }
+  // The link went quiet: if the FC dropped out of bridge mode it answers MSP
+  // again, so ask for the bridge once more. (Still bridged, the request just
+  // reaches the radio as a junk line it ignores, and times out.)
+  async reBridge() {
+    const cb = this.#borrow;
+    if (!cb) return false;
+    this.#borrow = null;
+    this.parser = new FrameParser((f) => this.#onFrame(f));
+    try {
+      await this.radioBridge(cb);
+      return true;
+    } catch {
+      this.#borrow = cb;
+      this.#bridgeMs = Date.now();
+      return false;
+    }
+  }
   async endRadioBridge() {
     if (!this.#borrow) return;
     try { await this.transport?.write(new TextEncoder().encode('\n@@PRS-BRIDGE-END@@\n')); } catch {}
