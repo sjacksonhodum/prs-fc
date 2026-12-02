@@ -111,6 +111,7 @@ void FlightComputer::restartCalibration(uint32_t now) {
     calibrated_ = false;
     calStartMs_ = now;
     calStillStartMs_ = now;
+    calFiltInit_ = false;
     for (int i = 0; i < 3; i++) { calAcc_[i] = 0; calGyro_[i] = 0; }
     calPa_ = 0;
     calN_ = calPaN_ = 0;
@@ -164,9 +165,15 @@ void FlightComputer::onImu(uint32_t now, const float acc[3], const float gyroRaw
         // "Still" = steady reading, NOT exactly 9.81: real accelerometers are
         // a few % off (the Foxeer's MPU6000 read 1.064 g on the bench).
         // Compare against the running mean so sensor noise doesn't reset it.
-        float ref = calN_ > 0 ? calAnRef_ / calN_ : an;
-        bool still = fabsf(an - ref) < cfg_.calAccTolG * G && fabsf(an / G - 1.0f) < cfg_.calAccRangeG &&
-                     gmax < cfg_.calGyroTolDps;
+        // Judged on ~20 ms averages: at 1 kHz a single noisy sample would
+        // otherwise restart the window every second or so. A knock lasts longer.
+        if (!calFiltInit_) { calAnF_ = an; calGyroF_ = gmax; calFiltInit_ = true; }
+        float k = dt > 0 ? dt / (0.02f + dt) : 1.0f;
+        calAnF_ += k * (an - calAnF_);
+        calGyroF_ += k * (gmax - calGyroF_);
+        float ref = calN_ > 0 ? calAnRef_ / calN_ : calAnF_;
+        bool still = fabsf(calAnF_ - ref) < cfg_.calAccTolG * G && fabsf(calAnF_ / G - 1.0f) < cfg_.calAccRangeG &&
+                     calGyroF_ < cfg_.calGyroTolDps;
         if (!still) {
             for (int i = 0; i < 3; i++) { calAcc_[i] = 0; calGyro_[i] = 0; }
             calN_ = 0;

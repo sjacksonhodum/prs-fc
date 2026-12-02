@@ -152,6 +152,8 @@ private:
     float axisUp_[3] = {0, 0, 1};
     float gCal_ = 9.80665f;            // this accelerometer's own reading of 1 g (from calibration)
     float calAnRef_ = 0;              // sum of |acc| during the still window
+    float calAnF_ = 0, calGyroF_ = 0;  // |acc| and gyro rate smoothed over ~20 ms for the still test
+    bool calFiltInit_ = false;
     // baro temperature compensation
     bool tcInit_ = false;
     float tRef_ = 0, tempCoef_ = 0;
