@@ -1,6 +1,8 @@
 name = "prs-stats"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
 
 [vars]
 # Sites allowed to send stats (comma separated).
@@ -9,7 +11,7 @@ ALLOWED_ORIGINS = "https://sjacksonhodum.github.io,http://localhost:5173"
 [[d1_databases]]
 binding = "DB"
 database_name = "prs-stats"
-database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+database_id = "3b9d7ad9-72c6-4965-b402-4582ec1ec184"
 
 [triggers]
 crons = ["17 3 * * *"]
