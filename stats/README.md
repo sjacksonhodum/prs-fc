@@ -46,6 +46,20 @@ Each browser gets a random ID. IP addresses are not stored. Events older than
 two years are deleted daily. Users can turn stats off in **Settings**, and
 browsers with Global Privacy Control start with it off.
 
+## Staying on the free tier
+
+Use the **Workers Free** plan and don't add a payment method: when a daily limit is hit,
+requests fail until midnight UTC instead of being billed. The free limits are 100,000
+Worker requests a day, plus 100,000 D1 rows written and 5 million read.
+
+The configurator sends a batch at most every 30 s, and at most 200 events per page load.
+A typical visit is 3–10 requests and 10–40 rows, so the free tier covers roughly
+2,500–10,000 visits a day. Each dashboard load reads the stored events, so with a lot of
+data, load it a few times a day rather than leaving it refreshing.
+
+If it ever gets close: lower `KEEP_DAYS` in `src/index.js`, or add a nightly rollup
+table so the dashboard reads daily totals instead of raw events.
+
 ## Board requests
 
 The configurator's **Request a board** form can send requests here instead of GitHub

@@ -15,6 +15,8 @@ const started = Date.now();
 const tabsSeen = new Set();
 const featuresSeen = new Set();
 let lastTab = null;
+let sent = 0;
+const MAX_EVENTS = 200;      // per page load, keeps the free tier comfortable
 
 export function statsAvailable() {
   return !!ENDPOINT;
@@ -40,7 +42,7 @@ export function resetAnonId() {
 }
 
 export function track(type, name, props, device) {
-  if (!enabled()) return;
+  if (!enabled() || sent >= MAX_EVENTS) return;
   if (type === 'tab') {
     if (name === lastTab) return;
     lastTab = name;
@@ -50,9 +52,10 @@ export function track(type, name, props, device) {
     if (featuresSeen.has(name)) return;
     featuresSeen.add(name);
   }
+  sent++;
   queue.push({ t: type, n: name, p: props, d: device, ts: Date.now() });
   if (queue.length >= 40) flush();
-  else if (!timer) timer = setTimeout(flush, 10000);
+  else if (!timer) timer = setTimeout(flush, 30000);
 }
 
 export function flush(final = false) {

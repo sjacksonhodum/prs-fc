@@ -11,9 +11,11 @@ permissions:
   pages: write
   id-token: write
 
+# Deploys queue (never cancel each other) and always build the current tip of
+# main, so a late push event can't publish older code.
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -21,6 +23,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || github.ref }}
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
