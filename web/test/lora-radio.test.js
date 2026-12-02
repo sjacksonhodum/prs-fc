@@ -67,7 +67,7 @@ test('every ground-station command has a radio command for the Foxeer firmware e
 // lora/src/common/console.cpp (offsets, CRC per chunk, ERR lines).
 import { RadioConsole, crc32, espAppImage } from '../src/flasher/esp.js';
 
-function fakeRadio({ garbleOnce = false } = {}) {
+function fakeRadio({ garbleOnce = false, dropLongerThan = Infinity } = {}) {
   const st = { written: [], size: 0, done: 0, ended: false, garbled: false, cfg: 'f=915.000 sf=8 bw=500 cr=5 p=22 net=1 role=rocket fw=abc' };
   let onBytes;
   const enc = new TextEncoder();
@@ -101,7 +101,7 @@ function fakeRadio({ garbleOnce = false } = {}) {
     // the middle of a telemetry frame, as it does when passthrough opens.
     async write(bytes) {
       for (const b of bytes) {
-        if (b === 0x0a) { if (asm.line && !asm.junk) handle(asm.line); asm.line = ''; asm.junk = false; }
+        if (b === 0x0a) { if (asm.line && !asm.junk && asm.line.length <= dropLongerThan) handle(asm.line); asm.line = ''; asm.junk = false; }
         else if (b === 0x0d) {}
         else if (b >= 0x20 && b < 0x7f) asm.line += String.fromCharCode(b);
         else asm.junk = true;
@@ -159,4 +159,20 @@ test('FC passthrough: a request the FC did not answer in time is sent again', as
   await t.close();
   assert.equal(sent.length, 3);
   assert.equal(t.retries, 2);
+});
+
+test('firmware update over a wire that loses long lines: chunks shrink and it still completes', async () => {
+  const { st, transport } = fakeRadio({ dropLongerThan: 400 });
+  const con = new RadioConsole(transport);
+  await con.open();
+  const merged = new Uint8Array(0x10000 + 4000);
+  merged[0] = 0xe9; merged[0x8000] = 0xaa; merged[0x8001] = 0x50;
+  for (let i = 0x10000; i < merged.length; i++) merged[i] = (i * 13) & 0xff;
+  merged[0x10000] = 0xe9;
+  const app = espAppImage(merged);
+  await con.ota(app);
+  assert.ok(st.ended);
+  assert.deepEqual(st.written, [...app]);
+  assert.ok(con.otaStats.lost >= 1 && con.otaStats.minSize <= 192);
+  await con.close();
 });

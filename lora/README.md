@@ -47,7 +47,7 @@ If the board isn't found over USB-C:
 | GND | GND |
 
 - **Either pair of pins works.** The rocket radio listens to both at 230400 baud and shows which one it uses: `FC OK … 6/7` or `… TXRX`.
-- **Pins 6/7 keep the Heltec's USB-C free.** The labelled TX/RX pins are shared with the USB chip, so while the FC is wired there, flashing over the Heltec's USB-C fails. Update through the flight computer instead.
+- **Pins 6/7 keep the Heltec's USB-C free and the signal clean.** The labelled TX/RX pins are shared with the USB chip: while the FC is wired there, flashing over the Heltec's USB-C fails, and long lines (firmware updates through the FC) can arrive corrupted. Short telemetry frames usually get through, so the link can look fine.
 - **The Heltec's USB console runs at 230400 baud.** The ground radio's runs at 460800.
 - **Antenna:** fit it before powering up. Transmitting without one can damage the SX1262. Keep it outside carbon fibre, and away from the GPS and the DJI antennas.
 - **FC firmware:** must be built with `LINK_MODE LINK_MODE_LORA`, which is the default.

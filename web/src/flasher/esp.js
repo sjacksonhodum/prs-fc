@@ -131,7 +131,9 @@ export class FcRadioTransport {
             break;
           }
         }
-        if (!this.queue.length) await new Promise((r) => setTimeout(r, item ? 15 : 40));
+        // Poll quickly while an answer is expected (just sent), slower when idle.
+        if (!this.queue.length) await new Promise((r) => setTimeout(r, item ? 4 : this.fast > Date.now() ? 8 : 40));
+        if (item) this.fast = Date.now() + 1500;
       }
     })();
   }
@@ -215,28 +217,44 @@ export class RadioConsole {
     return this.readCfg();
   }
   // Firmware update of the running radio (app image, not the merged one).
+  // One chunk per line, each acknowledged before the next. Chunk size adapts:
+  // a lost or corrupted line halves it (a noisy wire gets short lines that
+  // still make it), a run of clean ones grows it back. A line that gets no
+  // answer is resent after a short wait instead of a long one.
   async ota(app, progress = () => {}) {
     await this.request(`OTA ${app.length}`, (l) => (/^# OTA READY/.test(l) ? true : null), 8000);
-    const CHUNK = 696;                         // 928 base64 chars: one line fits one RADIO_PT request
-    let off = 0;
+    const MIN = 96, MAX = 696;                 // 696 bytes = 928 base64 chars, the radio's line limit
+    let size = 384, clean = 0, off = 0, misses = 0;
+    this.otaStats = { chunks: 0, lost: 0, crc: 0, minSize: size };
     while (off < app.length) {
-      const chunk = app.subarray(off, off + CHUNK);
+      const chunk = app.subarray(off, off + size);
       let b = '';
       for (const x of chunk) b += String.fromCharCode(x);
       const line = `OTAW ${off} ${crc32(chunk).toString(16)} ${btoa(b)}`;
-      let next = null;
-      for (let tries = 0; next == null; tries++) {
-        try {
-          // Only an answer that moves past this chunk counts: a late reply to a
-          // resent earlier chunk still says the old offset.
-          next = await this.request(line, (l) => { const m = l.match(/^# OTA OK (\d+)/); return m && Number(m[1]) > off ? Number(m[1]) : null; }, 3000);
-        } catch (e) {
-          // garbled or lost on the wire: send it again
-          if (tries >= 4 || !/crc|No reply|timeout/i.test(e.message)) throw new Error(`${e.message} (at ${Math.round((off / app.length) * 100)}%, ${off} of ${app.length} bytes)`);
+      try {
+        // Only an answer that moves past this offset counts: a late reply to
+        // an earlier copy of a chunk still names the old offset.
+        const next = await this.request(line, (l) => { const m = l.match(/^# OTA OK (\d+)/); return m && Number(m[1]) > off ? Number(m[1]) : null; }, 900);
+        off = next;
+        misses = 0;
+        this.otaStats.chunks++;
+        if (++clean >= 16 && size < MAX) { size = Math.min(MAX, size * 2); clean = 0; }
+        progress(off / app.length);
+      } catch (e) {
+        const crc = /crc/.test(e.message);
+        const lost = /No reply|timeout/i.test(e.message);
+        const m = e.message.match(/expected offset (\d+)/);
+        if (m) { off = Number(m[1]); continue; }          // the radio is somewhere else: go there
+        if (!crc && !lost) throw new Error(`${e.message} (at ${Math.round((off / app.length) * 100)}%)`);
+        if (crc) this.otaStats.crc++; else this.otaStats.lost++;
+        clean = 0;
+        size = Math.max(MIN, size >> 1);
+        this.otaStats.minSize = Math.min(this.otaStats.minSize, size);
+        if (++misses >= 12) {
+          throw new Error(`No reply from the radio after ${misses} tries (at ${Math.round((off / app.length) * 100)}%, ${off} of ${app.length} bytes; `
+            + `${this.otaStats.lost} lines lost, ${this.otaStats.crc} corrupted so far)`);
         }
       }
-      off = next;
-      progress(off / app.length);
     }
     await this.request('OTAEND', (l) => (/^# OTA DONE/.test(l) ? true : null), 20000);
   }

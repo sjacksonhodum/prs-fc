@@ -403,7 +403,9 @@ function mountEsp(root, device, fc, ctx) {
         setProgress('Writing', f);
         if (f >= shown + 0.25 && f < 1) { shown = Math.floor(f * 4) / 4; L(`${Math.round(shown * 100)}% written…`); }
       });
-      L(`Written and verified in ${((performance.now() - t0) / 1000).toFixed(0)} s${con.transport.retries ? ` (${con.transport.retries} requests resent)` : ''}. Restarting the radio…`);
+      const os = con.otaStats || {};
+      L(`Written and verified in ${((performance.now() - t0) / 1000).toFixed(0)} s (${os.chunks} chunks, ${os.lost} lost, ${os.crc} corrupted${con.transport.retries ? `, ${con.transport.retries} FC requests resent` : ''}). Restarting the radio…`);
+      if (os.lost + os.crc > os.chunks / 10) L('Many lines were lost on the FC → radio wire. If the FC is on the Heltec pins labelled TX/RX, move it to pins 6/7: the labelled pins are shared with the Heltec USB chip.');
       setProgress('Restarting', null);
       await new Promise((r) => setTimeout(r, 2500));
       const after = await con.readCfg().catch(() => null);
@@ -412,6 +414,7 @@ function mountEsp(root, device, fc, ctx) {
       toast('Rocket radio updated', 'ok');
     } catch (e) {
       L(`ERROR: ${e.message}`);
+      if (/lost|corrupted/.test(e.message)) L('Lines are not reaching the radio intact. Check the FC T pad → Heltec wire and ground. If it is on the Heltec pins labelled TX/RX, move it to pins 6/7 (those are shared with the Heltec USB chip, which disturbs the signal).');
       setProgress('Failed', null);
       toast(`Update failed: ${e.message}`, 'error', 6000);
       try { await con?.request('OTAABORT', (l) => (/aborted/.test(l) ? true : null), 1000); } catch {}
