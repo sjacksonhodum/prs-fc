@@ -398,8 +398,12 @@ function mountEsp(root, device, fc, ctx) {
       L(`Radio: ${before.role} firmware ${before.fw}`);
       L(`Sending ${fmt.bytes(app.length)} app image…`);
       const t0 = performance.now();
-      await con.ota(app, (f) => setProgress('Writing', f));
-      L(`Written and verified in ${((performance.now() - t0) / 1000).toFixed(0)} s. Restarting the radio…`);
+      let shown = 0;
+      await con.ota(app, (f) => {
+        setProgress('Writing', f);
+        if (f >= shown + 0.25 && f < 1) { shown = Math.floor(f * 4) / 4; L(`${Math.round(shown * 100)}% written…`); }
+      });
+      L(`Written and verified in ${((performance.now() - t0) / 1000).toFixed(0)} s${con.transport.retries ? ` (${con.transport.retries} requests resent)` : ''}. Restarting the radio…`);
       setProgress('Restarting', null);
       await new Promise((r) => setTimeout(r, 2500));
       const after = await con.readCfg().catch(() => null);

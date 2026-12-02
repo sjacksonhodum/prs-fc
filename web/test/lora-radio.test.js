@@ -138,3 +138,25 @@ test('settings and a firmware update through the FC passthrough', async () => {
   assert.equal(seen[seen.length - 1], 1);
   await con.close();
 });
+
+test('FC passthrough: a request the FC did not answer in time is sent again', async () => {
+  const { FcRadioTransport } = await import('../src/flasher/esp.js');
+  const sent = [];
+  let fail = 2;
+  const fc = {
+    connected: true,
+    async radioPassthrough(bytes) {
+      if (bytes?.length) {
+        sent.push(new TextDecoder().decode(bytes));
+        if (fail-- > 0) throw new Error('Timeout waiting for 0x5070');
+      }
+      return new Uint8Array(0);
+    },
+  };
+  const t = new FcRadioTransport(fc);
+  await t.open(() => {});
+  await t.write(new TextEncoder().encode('\n@PRS OTAW 0 0 AA\n'));
+  await t.close();
+  assert.equal(sent.length, 3);
+  assert.equal(t.retries, 2);
+});
