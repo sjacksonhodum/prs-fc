@@ -5,6 +5,7 @@ import { pref, setPref } from '../ui/prefs.js';
 import { themeMode, setThemeMode } from '../ui/theme.js';
 import { statsAvailable, anonId, resetAnonId, APP_VERSION } from '../core/stats.js';
 import { toast } from '../ui/toast.js';
+import { openBoardRequest, REPO } from '../ui/boardrequest.js';
 
 export default {
   id: 'settings',
@@ -41,7 +42,8 @@ export default {
     const about = panel('About', {},
       h('div', { class: 'fields' },
         field('Version', h('span', { class: 'mono small' }, APP_VERSION)),
-        field('Source', h('a', { href: 'https://github.com/sjacksonhodum/prs-fc', target: '_blank', rel: 'noopener' }, 'github.com/sjacksonhodum/prs-fc'))));
+        field('Source', h('a', { href: REPO, target: '_blank', rel: 'noopener' }, REPO.replace('https://', ''))),
+        field('Supported boards', h('span', { class: 'row' }, 'Foxeer H743', button('Request a board', { small: true, onClick: openBoardRequest })))));
 
     root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, appearance, connection, about), stats));
   },

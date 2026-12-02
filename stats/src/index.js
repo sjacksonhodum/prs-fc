@@ -1,5 +1,6 @@
 // Anonymous usage stats for the PRS-FC configurator.
 //   POST /e            event batch from the configurator
+//   POST /board-request a "please support this board" request
 //   GET  /             dashboard (needs ?key=STATS_KEY)
 //   GET  /api/summary  the same data as JSON (needs the key)
 import { dashboard } from './dashboard.js';
@@ -64,6 +65,30 @@ async function ingest(req, env) {
   return new Response(null, { status: 204, headers: { 'access-control-allow-origin': origin } });
 }
 
+const clip = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
+
+export function parseBoardRequest(body) {
+  const board = clip(body?.board, 80);
+  if (!board) return null;
+  return {
+    board, mcu: clip(body.mcu, 40), target: clip(body.target, 60), link: clip(body.link, 200),
+    notes: clip(body.notes, 1000), tester: body.tester === true ? 1 : 0, app: clip(body.app, 40),
+  };
+}
+
+async function boardRequest(req, env) {
+  const origin = req.headers.get('origin') || '';
+  if (!allowed(origin, env)) return new Response('forbidden', { status: 403 });
+  const text = await req.text();
+  if (text.length > 4096) return new Response('too large', { status: 413 });
+  let r;
+  try { r = parseBoardRequest(JSON.parse(text)); } catch {}
+  if (!r) return new Response('bad request', { status: 400, headers: { 'access-control-allow-origin': origin } });
+  await env.DB.prepare('INSERT INTO board_requests (ts, board, mcu, target, link, notes, tester, app, country) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(Date.now(), r.board, r.mcu, r.target, r.link, r.notes, r.tester, r.app, req.cf?.country || null).run();
+  return new Response(null, { status: 204, headers: { 'access-control-allow-origin': origin } });
+}
+
 export async function summary(db, days) {
   const since = new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
   const all = (sql, ...args) => db.prepare(sql).bind(...args).all().then((r) => r.results);
@@ -92,13 +117,16 @@ export async function summary(db, days) {
     top('error', 'name', 'COUNT(*)', 15),
     top('connect_fail', 'name', 'COUNT(*)', 10),
   ]);
-  return { days, since, range, allTime, newUsers: newUsers?.n || 0, avgSessionS: avgLen?.s || 0, daily, tabs, boards, firmware, transports, flashes, browsers, os, countries, apps, ground, features, errors, fails };
+  const boardsWanted = await all(`SELECT board AS k, COUNT(*) AS n, SUM(tester) AS testers FROM board_requests GROUP BY lower(board) ORDER BY n DESC LIMIT 30`);
+  const recentRequests = await all(`SELECT ts, board, mcu, target, link, notes, tester, country FROM board_requests ORDER BY ts DESC LIMIT 25`);
+  return { days, since, range, allTime, newUsers: newUsers?.n || 0, avgSessionS: avgLen?.s || 0, daily, tabs, boards, firmware, transports, flashes, browsers, os, countries, apps, ground, features, errors, fails, boardsWanted, recentRequests };
 }
 
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === 'POST' && url.pathname === '/e') return ingest(req, env);
+    if (req.method === 'POST' && url.pathname === '/board-request') return boardRequest(req, env);
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/api/summary')) {
       if (!authorized(req, env, url)) return new Response('Add ?key=… to the URL', { status: 401 });
       if (url.pathname === '/') return new Response(dashboard(), { headers: { 'content-type': 'text/html; charset=utf-8' } });

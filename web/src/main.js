@@ -15,6 +15,7 @@ import { sensorState, sensorStateText } from './ui/page.js';
 import { notificationCenter, issueBar } from './ui/notify.js';
 import { installPalette } from './ui/palette.js';
 import { confirmDialog } from './ui/toast.js';
+import { openBoardRequest } from './ui/boardrequest.js';
 
 const state = { tab: null, cleanup: null, busy: false, auto: false, userDisconnect: false, connectedAt: 0 };
 
@@ -166,7 +167,9 @@ function welcome(tab) {
       h('div', { class: 'welcome-card' }, h('h3', icon('logs'), 'Log viewer'), h('p', 'Open a downloaded .prslog file to plot it and export CSV, JSON or a KML flight track, offline.'),
         button('Open logs', { small: true, onClick: () => navigate('logs') })),
       h('div', { class: 'welcome-card' }, h('h3', icon('plug'), 'First connection'),
-        h('ol', { class: 'steps small' }, h('li', 'Plug the FC in over USB'), h('li', 'Click Connect and pick the port'), h('li', 'Check status flags in the header')))));
+        h('ol', { class: 'steps small' }, h('li', 'Plug the FC in over USB'), h('li', 'Click Connect and pick the port'), h('li', 'Check status flags in the header'))),
+      h('div', { class: 'welcome-card' }, h('h3', icon('flasher'), 'Other boards'), h('p', 'PRS-FC runs on the Foxeer H743 today, with more flight controllers planned. Tell us which one you want next.'),
+        button('Request a board', { small: true, onClick: openBoardRequest }))));
 }
 
 // Connection
@@ -369,6 +372,7 @@ const palette = installPalette(() => {
     act('DVR: toggle recording', async () => { const r = await fc.command('dvr', { state: 'toggle' }); if (!r.ok) toast(r.msg, 'error'); }, () => c() && fc.config.recording.dvr.enabled, 'recording', 'dvr runcam'),
     act('LEDs: rainbow test', () => fc.command('led', { target: 'all', effect: 'rainbow', seconds: 5 }), c, 'led', 'neopixel'),
     act('LEDs: back to auto', () => fc.command('led', { target: 'all', effect: 'auto' }), c, 'led', 'neopixel'),
+    act('Request a board', openBoardRequest, null, 'plus', 'new flight controller support port'),
     act('Toggle light / dark theme', () => toggleTheme(), null, 'sun', 'theme mode'),
     act('Locator beeper on', () => fc.command('buzzer', { pattern: 'beacon' }), c, 'chevron', 'buzzer'),
     act('Locator beeper off', () => fc.command('buzzer', { pattern: 'off' }), c, 'chevron', 'buzzer'),

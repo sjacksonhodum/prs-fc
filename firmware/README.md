@@ -17,7 +17,7 @@ Wiring and first flight: [docs/SETUP.md](../docs/SETUP.md).
 | Path | Contents |
 |---|---|
 | `include/config.h` | User settings: link mode, UARTs, OSD, GPS, battery, logging, launch detection |
-| `include/board.h` | Pin map |
+| `include/boards/` | Per-board pin maps and pad tables, selected by `-DBOARD_<NAME>` ([porting](../docs/PORTING.md)) |
 | `lib/RocketCore/` | Hardware-independent core: flight logic, Kalman filter, AHRS, CRSF, radio protocol, log format (tested on the PC) |
 | `src/main.cpp` | Main loop |
 | `src/imu.* baro.* gps.* power.* beeper.*` | Drivers (MPU6000 / ICM42688P, DPS310, u-blox / NMEA) |

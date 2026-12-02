@@ -17,6 +17,18 @@ browser-based configurator and ground station.
   OSD and font editor, CLI, and a firmware flasher for the FC and both radios
 - Built-in simulator: every tab works against a simulated rocket, no hardware needed
 
+## Supported boards
+
+| Board | Status |
+|---|---|
+| Foxeer H743 | Supported |
+| Other STM32H7 flight controllers | Planned next |
+| STM32F7 / F4 flight controllers | Planned |
+
+More boards will be added. To ask for one, use **Request a board** in the configurator or
+open a [board request](https://github.com/sjacksonhodum/prs-fc/issues/new?template=board-request.yml).
+To port the firmware yourself, see [docs/PORTING.md](docs/PORTING.md).
+
 ## Getting started
 
 1. Wire the board: [docs/SETUP.md](docs/SETUP.md)
@@ -37,7 +49,7 @@ To look around first, open the configurator and click **Simulator**.
 | [`radio/`](radio/) | EdgeTX scripts for the ELRS link |
 | [`stats/`](stats/) | Optional anonymous usage stats (Cloudflare Worker) |
 | [`ground/`](ground/) | Legacy RP2040 + RFM95 ground receiver |
-| [`docs/`](docs/) | Setup, ground station, I/O and protocol docs |
+| [`docs/`](docs/) | Setup, ground station, I/O, protocol and porting docs |
 
 ## Development
 

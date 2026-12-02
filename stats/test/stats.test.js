@@ -60,3 +60,17 @@ test('dashboard and summary need the key', async () => {
   const r = await worker.fetch(new Request('https://stats.test/api/summary?key=k&days=7'), e);
   assert.equal((await r.json()).days, 7);
 });
+
+test('board requests are stored and summarised', async () => {
+  const e = env();
+  const send = (body, origin = 'https://example.github.io') =>
+    worker.fetch(new Request('https://stats.test/board-request', { method: 'POST', headers: { origin }, body: JSON.stringify(body) }), e);
+  assert.equal((await send({ board: '' })).status, 400);
+  assert.equal((await send({ board: 'X' }, 'https://evil.example')).status, 403);
+  assert.equal((await send({ board: 'SpeedyBee F405 V4', mcu: 'STM32F405 / F411', tester: true })).status, 204);
+  assert.equal((await send({ board: 'speedybee f405 v4' })).status, 204);
+  const s = await summary(e.DB, 30);
+  assert.equal(s.boardsWanted[0].n, 2);
+  assert.equal(s.boardsWanted[0].testers, 1);
+  assert.equal(s.recentRequests.length, 2);
+});

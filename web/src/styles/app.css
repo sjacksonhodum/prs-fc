@@ -369,7 +369,7 @@ textarea.input { height: auto; padding: 8px 9px; resize: vertical; }
 .welcome-lede { color: var(--text-2); font-size: 14px; max-width: 620px; margin: 10px 0 28px; }
 .welcome-actions { display: flex; gap: 10px; margin-bottom: 40px; flex-wrap: wrap; }
 .welcome-actions .btn { height: 38px; padding: 0 18px; font-size: 13.5px; }
-.welcome-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.welcome-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .welcome-card { border: 1px solid var(--line); border-radius: var(--r); padding: 16px; background: var(--bg-1); }
 .welcome-card h3 { font-size: 13px; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
 .welcome-card p { color: var(--text-3); font-size: 12.5px; }
