@@ -9,7 +9,7 @@
     "prebuild": "node scripts/check-node.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.js",
     "conformance": "node scripts/conformance.mjs",
     "firmware:release": "node scripts/firmware-release.mjs"
   },
