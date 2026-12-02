@@ -15,7 +15,7 @@ struct GpsState {
     uint16_t speedCms = 0;
     uint16_t headingCdeg = 0;
     uint16_t hdopX10 = 999;
-    uint32_t unix = 0;
+    uint32_t unixTime = 0;
     uint32_t lastMsgMs = 0;
     uint32_t lastFixMs = 0;
     uint32_t baud = 0;
