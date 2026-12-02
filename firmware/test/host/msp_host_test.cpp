@@ -65,6 +65,10 @@ size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
     return k;
 }
 bool passthroughActive() { return !s_ptSent.empty(); }
+static bool s_bridgeOn = false;
+void bridgeBegin() { s_bridgeOn = true; }
+bool bridging() { return s_bridgeOn; }
+void bridgePoll() {}
 uint32_t rate() { return 140; }
 uint32_t goodFrames() { return 1234; }
 int frameKinds() { return 2; }

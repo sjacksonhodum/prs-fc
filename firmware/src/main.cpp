@@ -106,7 +106,8 @@ void postEvent(EventCode code, EventSeverity sev, int32_t value, const char* fmt
 
     // While the web configurator is connected, events go out as MSP EVENT
     // frames instead of text so they don't interleave with binary replies.
-    if (msphost::active()) msphost::pushEvent(code, sev, e.text);
+    if (link::bridging()) {}                    // USB is a radio bridge right now: keep quiet
+    else if (msphost::active()) msphost::pushEvent(code, sev, e.text);
     else if (Serial) Serial.printf("[%8lu] %s%s\r\n", (unsigned long)e.t_ms, sev == SEV_CRIT ? "!! " : (sev == SEV_WARN ? "! " : ""), e.text);
 }
 
@@ -510,7 +511,8 @@ void loop() {
     }
 
     beeper::poll();
-    console::poll();
+    if (link::bridging()) link::bridgePoll();
+    else console::poll();
     sys::watchdogKick();
 
     uint32_t dt = micros() - t0;

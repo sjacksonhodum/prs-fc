@@ -93,6 +93,52 @@ size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
     while (k < cap && ser.available()) out[k++] = (uint8_t)ser.read();
     return k;
 }
+static bool s_bridge = false;
+static uint32_t s_bridgeUsbMs = 0;
+static uint8_t s_bridgeEsc = 0;
+
+static void bridgeEnd() {
+    s_bridge = false;
+    while (ser.available()) ser.read();
+    parser.reset();
+}
+
+void bridgeBegin() {
+    while (ser.available()) ser.read();
+    parser.reset();
+    ser.write('\n');            // end any half-sent telemetry frame for the radio
+    s_bridge = true;
+    s_bridgeUsbMs = millis();
+    s_bridgeEsc = 0;
+}
+
+bool bridging() { return s_bridge; }
+
+void bridgePoll() {
+    if (!s_bridge) return;
+    if (R.fc.inFlight() || millis() - s_bridgeUsbMs > 30000) { bridgeEnd(); return; }
+    // USB -> radio, only as much as the UART can take right now (never blocks)
+    int room = ser.availableForWrite();
+    const size_t escLen = strlen(BRIDGE_END);
+    while (room > 0 && Serial.available()) {
+        uint8_t b = (uint8_t)Serial.read();
+        s_bridgeUsbMs = millis();
+        if (b == (uint8_t)BRIDGE_END[s_bridgeEsc]) {
+            if (++s_bridgeEsc == escLen) { bridgeEnd(); return; }
+        } else {
+            s_bridgeEsc = b == (uint8_t)BRIDGE_END[0] ? 1 : 0;
+        }
+        ser.write(b);
+        room--;
+    }
+    // radio -> USB
+    uint8_t buf[128];
+    int out = Serial.availableForWrite();
+    size_t k = 0;
+    while (k < sizeof buf && (int)k < out && ser.available()) buf[k++] = (uint8_t)ser.read();
+    if (k) Serial.write(buf, k);
+}
+
 void setBaud(uint32_t baud) { ser.end(); ser.begin(baud); s_baud = baud; parser.reset(); }
 uint32_t baud() { return s_baud; }
 uint32_t rawRxBytes() { return s_rawRx; }
@@ -188,6 +234,7 @@ static void handleFrame() {
 }
 
 void poll() {
+    if (s_bridge) return;                          // the USB bridge owns the UART
     if (s_pt) {
         if (millis() - s_ptMs < 4000) return;      // radio bytes wait for the configurator
         s_pt = false;

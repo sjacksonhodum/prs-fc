@@ -5,7 +5,7 @@ import { toast, confirmDialog } from '../ui/toast.js';
 import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
-import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, FcRadioTransport, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
+import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, openFcRadio, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
 // LoRa radios (Heltec V3, ESP32-S3 over Web Serial). `target` matches
@@ -388,10 +388,10 @@ function mountEsp(root, device, fc, ctx) {
     let con;
     try {
       const app = espAppImage(img.data);
-      con = new RadioConsole(new FcRadioTransport(fc));
       setProgress('Connecting', null);
       L('Opening the radio through the flight computer (telemetry pauses)…');
-      await con.open();
+      con = await openFcRadio(fc, L);
+      L(con.transport.constructor.name === 'FcBridgeTransport' ? 'FC is bridging USB to the radio.' : 'Using the FC passthrough.');
       const before = await con.readCfg().catch(() => null);
       if (!before) throw new Error(await whyNoAnswer());
       if (before.role !== 'rocket') throw new Error(`That radio runs the ${before.role} firmware`);
@@ -414,7 +414,13 @@ function mountEsp(root, device, fc, ctx) {
       toast('Rocket radio updated', 'ok');
     } catch (e) {
       L(`ERROR: ${e.message}`);
-      if (/lost|corrupted/.test(e.message)) L('Lines are not reaching the radio intact. Check the FC T pad → Heltec wire and ground. If it is on the Heltec pins labelled TX/RX, move it to pins 6/7 (those are shared with the Heltec USB chip, which disturbs the signal).');
+      if (/No reply/.test(e.message) && con) {
+        // Is the radio still there? A short command tells a dead radio from lost long lines.
+        const alive = await con.request('ID?', (l) => (/PRS-LORA/.test(l) ? true : null), 1500).catch(() => false);
+        L(alive
+          ? 'The radio still answers short commands, so long update lines are being lost on the FC → radio wire. Check that wire and the ground. If it is on the Heltec pins labelled TX/RX, move it to pins 6/7 (those are shared with the Heltec USB chip).'
+          : 'The radio stopped answering completely: it may have restarted or hung. Power-cycle it (unplug the FC battery and USB), then try again. Its old firmware is still in place.');
+      }
       setProgress('Failed', null);
       toast(`Update failed: ${e.message}`, 'error', 6000);
       try { await con?.request('OTAABORT', (l) => (/aborted/.test(l) ? true : null), 1000); } catch {}
@@ -469,13 +475,13 @@ function radioSettingsPanel(device, fc, via) {
 
   async function connect() {
     try {
-      if (via() === 'fc') con = new RadioConsole(new FcRadioTransport(fc));
+      if (via() === 'fc') con = await openFcRadio(fc, (m) => toast(m, 'info', 6000));
       else {
         const port = espPort && !espPort.readable ? espPort : await navigator.serial.requestPort();
         espPort = port;
         con = new RadioConsole(new SerialRadioTransport(port, device === 'heltec_rocket' ? ROCKET_RADIO_BAUD : RADIO_BAUD));
       }
-      await con.open();
+      if (via() !== 'fc') await con.open();          // openFcRadio has opened it already
       text(status, 'Connected, asking the radio…');
       await new Promise((r) => setTimeout(r, 300));
       await read().catch(async () => {

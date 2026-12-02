@@ -30,6 +30,8 @@ export class FcClient extends Emitter {
   }
 
   #pending;
+  #borrow = null;
+  #bridgeMs = 0;
   #queue = Promise.resolve();
   #rateCount = 0;
   #timers = [];
@@ -52,7 +54,7 @@ export class FcClient extends Emitter {
   async connect(transport) {
     this.transport = transport;
     this.parser = new FrameParser((f) => this.#onFrame(f));
-    transport.onData((b) => this.parser.push(b));
+    transport.onData((b) => (this.#borrow ? this.#borrow(b) : this.parser.push(b)));
     transport.onClose(() => this.#onClosed());
     await transport.open();
     this.emit('connecting');
@@ -83,6 +85,30 @@ export class FcClient extends Emitter {
   // Live telemetry stream on/off (paused while a big transfer shares the USB link).
   setStream(on) {
     return this.request(CMD.STREAM_SET, new Uint8Array([on ? 30 : 0, 0]), { timeout: 500 }).catch(() => {});
+  }
+
+  // USB bridge to the rocket radio: the FC passes bytes straight through (fast).
+  // While bridged, incoming bytes go to onBytes and MSP requests are refused.
+  async radioBridge(onBytes) {
+    await this.request(CMD.RADIO_BRIDGE, new Uint8Array(0), { timeout: 1500 });
+    this.#borrow = onBytes;
+    this.#bridgeMs = Date.now();
+  }
+  // The FC leaves bridge mode after 30 s without USB bytes.
+  get bridged() {
+    if (this.#borrow && Date.now() - this.#bridgeMs > 28000) {
+      this.#borrow = null;
+      this.parser = new FrameParser((f) => this.#onFrame(f));
+    }
+    return !!this.#borrow;
+  }
+  writeRaw(bytes) { this.#bridgeMs = Date.now(); return this.transport.write(bytes); }
+  async endRadioBridge() {
+    if (!this.#borrow) return;
+    try { await this.transport?.write(new TextEncoder().encode('\n@@PRS-BRIDGE-END@@\n')); } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+    this.#borrow = null;
+    this.parser = new FrameParser((f) => this.#onFrame(f));
   }
 
   // Rocket LoRa radio through the FC (bench only): write bytes, get what it sent back.
@@ -149,6 +175,7 @@ export class FcClient extends Emitter {
     const run = () =>
       new Promise((resolve, reject) => {
         if (!this.transport) return reject(new Error('Not connected'));
+        if (this.bridged) return reject(new Error('Busy: the USB link is bridged to the rocket radio'));
         const entry = { resolve, reject };
         entry.timer = setTimeout(() => {
           const list = this.#pending.get(cmd) || [];

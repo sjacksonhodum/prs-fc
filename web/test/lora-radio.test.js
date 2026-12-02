@@ -176,3 +176,36 @@ test('firmware update over a wire that loses long lines: chunks shrink and it st
   assert.ok(con.otaStats.lost >= 1 && con.otaStats.minSize <= 192);
   await con.close();
 });
+
+test('FC USB bridge: settings and a firmware update go straight through; old FC firmware falls back', async () => {
+  const { openFcRadio, FcBridgeTransport } = await import('../src/flasher/esp.js');
+  const { st, transport } = fakeRadio();
+  let ended = false, stream = [];
+  const fc = {
+    connected: true, bridged: false,
+    async setStream(on) { stream.push(on); },
+    async radioBridge(cb) { await transport.open(cb); this.bridged = true; },
+    writeRaw(b) { return transport.write(b); },
+    async endRadioBridge() { ended = true; this.bridged = false; },
+  };
+  const con = await openFcRadio(fc);
+  assert.ok(con.transport instanceof FcBridgeTransport);
+  assert.equal((await con.readCfg()).role, 'rocket');
+  const merged = new Uint8Array(0x10000 + 2500);
+  merged[0] = 0xe9; merged[0x8000] = 0xaa; merged[0x8001] = 0x50; merged[0x10000] = 0xe9;
+  for (let i = 0x10001; i < merged.length; i++) merged[i] = (i * 5) & 0xff;
+  const app = espAppImage(merged);
+  await con.ota(app);
+  assert.deepEqual(st.written, [...app]);
+  await con.close();
+  assert.ok(ended);
+  assert.deepEqual(stream, [false, true]);
+
+  // FC firmware without RADIO_BRIDGE: the passthrough is used instead
+  const old = { connected: true, async setStream() {}, async radioBridge() { throw new Error('unsupported command'); }, async radioPassthrough() { return new Uint8Array(0); } };
+  const logs = [];
+  const con2 = await openFcRadio(old, (m) => logs.push(m));
+  assert.equal(con2.transport.constructor.name, 'FcRadioTransport');
+  assert.match(logs[0], /no fast radio bridge/);
+  await con2.close();
+});
