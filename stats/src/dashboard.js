@@ -44,6 +44,13 @@ function flashTable(rows) {
   return '<div class="card"><h2>Firmware flashes</h2><table><tr><td><b>Target</b></td><td><b>Method</b></td><td class="n"><b>OK</b></td><td class="n"><b>Failed</b></td></tr>' +
     rows.map((r) => '<tr><td>' + esc(r.target) + '</td><td>' + esc(r.method) + '</td><td class="n">' + r.ok + '</td><td class="n">' + r.failed + '</td></tr>').join('') + '</table></div>';
 }
+function requests(rows) {
+  if (!rows.length) return table('Recent board requests', [], []);
+  return '<div class="card" style="grid-column: 1 / -1"><h2>Recent board requests</h2><table>' + rows.map((r) =>
+    '<tr><td>' + esc(new Date(r.ts).toISOString().slice(0, 10)) + '</td><td><b>' + esc(r.board) + '</b> · ' + esc(r.mcu) + (r.target ? ' · ' + esc(r.target) : '') +
+    (r.tester ? ' · <i>can test</i>' : '') + (r.link ? '<br>' + (/^https?:[/][/]/i.test(r.link) ? '<a href="' + esc(r.link) + '" rel="noopener noreferrer">' + esc(r.link) + '</a>' : esc(r.link)) : '') +
+    (r.notes ? '<br>' + esc(r.notes) : '') + '</td><td class="n">' + esc(r.country) + '</td></tr>').join('') + '</table></div>';
+}
 const mins = (s) => (s >= 60 ? Math.round(s / 60) + ' min' : s + ' s');
 async function load() {
   const days = document.getElementById('days').value;
@@ -69,6 +76,8 @@ async function load() {
     table('Configurator versions', d.apps, ['k', 'n']),
     table('Connect failures', d.fails, ['k', 'n']),
     table('Errors', d.errors, ['k', 'n']),
+    table('Boards requested', d.boardsWanted, ['k', 'n']),
+    requests(d.recentRequests),
   ].join('');
 }
 document.getElementById('days').onchange = load;

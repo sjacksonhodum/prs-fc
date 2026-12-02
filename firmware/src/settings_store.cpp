@@ -1,11 +1,12 @@
 #include "settings_store.h"
 #include "system.h"
+#include "board.h"
 #include <Arduino.h>
 #include <string.h>
 
 namespace {
-constexpr uint32_t BASE = 0x081E0000;          // bank 2, sector 7
-constexpr uint32_t SECTOR = 128 * 1024;
+constexpr uint32_t BASE = SETTINGS_ADDR;
+constexpr uint32_t SECTOR = SETTINGS_SECTOR;
 constexpr uint32_t REC = 256;                  // 8 flash words of 32 bytes
 constexpr uint32_t MAGIC = 0x31535250;         // "PRS1"
 

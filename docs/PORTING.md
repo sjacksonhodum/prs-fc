@@ -1,0 +1,88 @@
+# Porting to another flight controller
+
+PRS-FC runs on the Foxeer H743 today. More boards are planned, and ports from the
+community are welcome. This guide covers what changes per board and how to test a port.
+
+If you'd rather ask for a board than port it, use **Request a board** in the configurator
+(Settings, the welcome page or the flasher), or open a
+[board request issue](https://github.com/sjacksonhodum/prs-fc/issues/new?template=board-request.yml).
+
+## Is the board a good fit?
+
+| | Easy | Some work | Hard |
+|---|---|---|---|
+| MCU | STM32H743 / H750 | STM32H723 / H725, STM32F722 / F745 | STM32F405 / F411, AT32 |
+| IMU | MPU6000, MPU6500, ICM42688P on SPI | BMI270, ICM42605 (new driver) | |
+| Baro | DPS310 on I2C | BMP280, SPL06, BMP388 (new driver) | None (no altitude) |
+| Log storage | SPI NOR flash (W25Qxx) | | SD card only (new backend) |
+| OSD | AT7456E analog, or none (DJI MSP needs no chip) | | |
+
+H7 boards share the clock setup, cache handling, flash layout and DFU address with the
+Foxeer, so most of a port is the pin map. F7 and F4 boards also need the MCU-specific parts
+below. F4 boards have less RAM: lower `LOG_PRETRIGGER_MS` in `config.h` (the pre-launch
+buffer takes 64 bytes per millisecond).
+
+## What is board-specific
+
+**Firmware**
+
+| File | What to set |
+|---|---|
+| `firmware/boards/<board>.json` | PlatformIO board definition (MCU, flash and RAM size, Arduino variant) |
+| `firmware/platformio.ini` | A new `[env:<board>]` with `-DBOARD_<NAME>` |
+| `firmware/include/boards/<board>.h` | Pin map: IMU, baro, flash and OSD buses, UARTs, ADC, beeper, LED. Board id, label, MCU, bootloader address, settings sector |
+| `firmware/include/boards/<board>_pads.h` | Motor/LED pads the I/O core may use, and every pin it must never touch |
+| `firmware/include/board.h`, `prs_pins.h` | Add the `#elif defined(BOARD_<NAME>)` lines |
+
+MCU-specific parts to check on a non-H7 board:
+
+- `src/system.cpp`: DFU jump (cache calls exist only on F7/H7), backup registers, USB clock
+- `src/settings_store.cpp`: flash sector size and programming word size
+- `src/power.cpp`: ADC resolution and the temperature sensor channel
+- `include/boards/<board>.h`: `BOOTLOADER_ADDR` and `SETTINGS_ADDR` (see ST AN2606 and the
+  reference manual's flash map)
+
+**Configurator**
+
+| File | What to set |
+|---|---|
+| `web/src/shared/constants.js` | A `BOARD_TARGETS` entry with the same id as `BOARD_ID`: label, MCU, UARTs, pads, fixed pins |
+| `web/scripts/firmware-release.mjs` | A `BUILDS` entry so the flasher offers the image |
+
+## Finding the pins
+
+1. **Betaflight target:** find the board's unified target in
+   [betaflight/config](https://github.com/betaflight/config) (`configs/<TARGET>/config.h`).
+   It lists every bus, UART, motor pad and ADC pin.
+2. **ArduPilot hwdef**, if one exists (`libraries/AP_HAL_ChibiOS/hwdef/<board>/hwdef.dat`).
+   It's a good cross-check, especially for IMU orientation.
+3. **The board itself:** in the Betaflight CLI, `resource` and `timer` print the pins it
+   really uses. Save `diff all` before flashing PRS-FC so you can go back.
+
+Note the IMU rotation (`IMU_ALIGN` or `align_board`) too: `src/imu.cpp` maps the chip axes
+to the board.
+
+## Bring-up checklist
+
+Work through these in order and don't skip ahead:
+
+1. `pio run -e <board>` builds.
+2. Flash over DFU. The USB console answers `version` and `status`.
+3. `status` shows the IMU, baro and flash found. Fix bus pins until it does.
+4. The configurator connects. Sensors move the right way on the IMU tab.
+5. `cd web && npm run conformance -- --port /dev/tty.usbmodem…` passes.
+6. Radio link: the rocket Heltec shows `FC OK`, and the ground station gets telemetry.
+7. GPS fix, OSD visible, beeper works, power outputs switch (if wired).
+8. `sim` in the CLI flies a simulated flight. The log downloads and plots correctly.
+9. A real low-risk flight with a backup recovery system.
+
+## Submitting a port
+
+Open a pull request with:
+
+- the board files and configurator entry
+- where the pin map came from (Betaflight target, hwdef, your own measurements)
+- the conformance output and a log from step 8
+- photos of the wiring you tested with
+
+Keep each port to its own files where possible, so boards don't break each other.

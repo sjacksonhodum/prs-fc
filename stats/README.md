@@ -46,6 +46,13 @@ Each browser gets a random ID. IP addresses are not stored. Events older than
 two years are deleted daily. Users can turn stats off in **Settings**, and
 browsers with Global Privacy Control start with it off.
 
+## Board requests
+
+The configurator's **Request a board** form can send requests here instead of GitHub
+(`POST /board-request`). They're listed on the dashboard, grouped by board. A request holds
+only what the user typed (board, MCU, Betaflight target, link, notes, "can test") plus the
+country. After updating, run `npm run db:init` again to add the table.
+
 ## Tests
 
 ```sh

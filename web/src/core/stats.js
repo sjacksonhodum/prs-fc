@@ -131,3 +131,12 @@ onPref((name, on) => {
 export function markStatsNoticeSeen() {
   setPref('statsNoticeSeen', true);
 }
+
+// Board requests go to the stats server too (no GitHub account needed).
+// Sent only when the user submits the form, whatever the stats setting.
+export async function sendBoardRequest(req) {
+  if (!ENDPOINT) throw new Error('No server configured');
+  const url = ENDPOINT.replace(/\/e$/, '/board-request');
+  const r = await fetch(url, { method: 'POST', body: new Blob([JSON.stringify({ ...req, app: APP_VERSION })], { type: 'text/plain' }) });
+  if (!r.ok) throw new Error(`Server answered ${r.status}`);
+}

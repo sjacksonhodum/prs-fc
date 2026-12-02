@@ -6,6 +6,7 @@ import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
 import { track } from '../core/stats.js';
+import { openBoardRequest } from '../ui/boardrequest.js';
 import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, openFcRadio, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
@@ -153,7 +154,7 @@ function mountFc(root, fc) {
 
   const source = panel('Firmware', {},
     h('div', { class: 'fields', style: { marginBottom: '14px' } },
-      field('Board', h('span', `${t.label} · ${t.mcu}`)),
+      field('Board', h('span', { class: 'row' }, `${t.label} · ${t.mcu}`, button('Other board?', { small: true, variant: 'ghost', onClick: openBoardRequest }))),
       field('Release', releases)),
     drop, fileInput, fileInfo);
 

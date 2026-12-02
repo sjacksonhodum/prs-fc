@@ -38,7 +38,6 @@ enum : uint16_t {
 };
 
 constexpr const char* API_VERSION = "1.0";
-constexpr const char* BOARD_ID = "FOXEER_H743";
 constexpr const char* READ_ONLY =
     "Settings are compiled into this firmware. Edit firmware/include/config.h and reflash.";
 constexpr size_t TELEMETRY_SIZE = 220;     // web/src/shared/telemetry.js
@@ -229,8 +228,8 @@ void fcInfo(JsonOut& j) {
   j.key("fw").vstr(fw);
   j.key("api").vstr(API_VERSION);
   j.key("board").vstr(BOARD_ID);
-  j.key("boardLabel").vstr("Foxeer H743");
-  j.key("mcu").vstr("STM32H743VIT6");
+  j.key("boardLabel").vstr(BOARD_LABEL);
+  j.key("mcu").vstr(BOARD_MCU);
   j.key("uid").vstr(uid);
   j.key("build").vstr(__DATE__ " " __TIME__);
   j.key("sim").vbool(false);
@@ -518,7 +517,7 @@ void command(const char* js) {
   else {
     JsonOut j(s_json, sizeof s_json);
     j.open('{').key("ok").vbool(false);
-    snprintf(msg, sizeof msg, "'%s' is not supported by the Foxeer H743 firmware", cmd);
+    snprintf(msg, sizeof msg, "'%s' is not supported by the " BOARD_LABEL " firmware", cmd);
     j.key("msg").vstr(msg).close('}');
     return replyJson(COMMAND, j);
   }

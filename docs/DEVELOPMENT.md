@@ -79,6 +79,11 @@ in `firmware/lib/RocketCore/src/rocket_proto.h` and mirrored in `web/src/shared/
 and `firmware/tools/ground/rocket_protocol.py`; `web/test/prs3.test.js` checks the web
 decoder against byte vectors from the C++ encoder.
 
+## Adding a board
+
+See [PORTING.md](PORTING.md). Board requests from the configurator arrive as GitHub issues
+(label `board request`) or, without a GitHub account, on the stats dashboard.
+
 ## Not implemented in firmware yet
 
 The configurator and simulator support these; the Foxeer firmware does not:

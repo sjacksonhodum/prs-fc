@@ -4,7 +4,7 @@
 
 | Part | Notes |
 |---|---|
-| Foxeer H743 flight controller | 4–8S input. The only supported board |
+| Foxeer H743 flight controller | 4–8S input. Other boards: see [PORTING.md](PORTING.md) |
 | 2× Heltec WiFi LoRa 32 V3 | Rocket and ground radio. Use the band legal where you fly |
 | GPS (u-blox M8/M10) | Optional but recommended for recovery |
 | DJI O3/O4/Vista, or an analog camera + VTX | Optional, for video and OSD |

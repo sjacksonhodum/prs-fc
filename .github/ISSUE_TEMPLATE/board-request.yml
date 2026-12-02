@@ -1,0 +1,50 @@
+name: Board request
+description: Ask for PRS-FC support on another flight controller
+title: "Board request: "
+labels: ["board request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PRS-FC runs on the Foxeer H743 today. Requests with the most votes (👍 on the issue) and a tester go first.
+        If you want to port it yourself, see [docs/PORTING.md](../blob/main/docs/PORTING.md).
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: SpeedyBee F405 V4
+    validations:
+      required: true
+  - type: dropdown
+    id: mcu
+    attributes:
+      label: Processor (MCU)
+      options:
+        - STM32H743
+        - STM32H723 / H725
+        - STM32H750
+        - STM32F722 / F745
+        - STM32F405 / F411
+        - AT32F435
+        - Other / not sure
+  - type: input
+    id: target
+    attributes:
+      label: Betaflight target
+      description: Shown in the Betaflight Configurator, or by `version` in its CLI
+      placeholder: SPEEDYBEEF405V4
+  - type: input
+    id: link
+    attributes:
+      label: Product page
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: What you'd fly it in, and anything unusual about the board
+  - type: checkboxes
+    id: tester
+    attributes:
+      label: Testing
+      options:
+        - label: I have this board and can test a beta build

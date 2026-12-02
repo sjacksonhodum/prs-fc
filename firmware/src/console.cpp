@@ -148,7 +148,7 @@ static void exec(char* l) {
     if (!strcmp(l, "help") || !strcmp(l, "?")) help();
     else if (!strcmp(l, "status") || !strcmp(l, "s")) printStatus();
     else if (!strcmp(l, "osd")) osd::command(arg, OUT);
-    else if (!strcmp(l, "version")) OUT.printf("PRS-FC / ProjectRocketship-3 fw %u, Foxeer H743 (STM32H743), built %s %s\r\n", logrec::FW_VERSION, __DATE__, __TIME__);
+    else if (!strcmp(l, "version")) OUT.printf("PRS-FC fw %u, " BOARD_LABEL " (" BOARD_MCU "), built %s %s\r\n", logrec::FW_VERSION, __DATE__, __TIME__);
     else if (!strcmp(l, "dump")) {
         if (s_remote) OUT.print("dump prints CSV straight to USB; use the Logs tab (or tools/ground/download_log.py) instead\r\n");
         else dump();

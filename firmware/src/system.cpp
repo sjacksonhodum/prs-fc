@@ -1,4 +1,5 @@
 #include "system.h"
+#include "board.h"
 #include "rocket_proto.h"
 #include <IWatchdog.h>
 #include <string.h>
@@ -25,8 +26,7 @@ static void backupAccess() {
 }
 
 static void jumpToBootloader() {
-    // STM32H743 system memory (ROM USB DFU bootloader)
-    const uint32_t addr = 0x1FF09800;
+    const uint32_t addr = BOOTLOADER_ADDR;
     __disable_irq();
     SysTick->CTRL = 0;
     HAL_RCC_DeInit();
