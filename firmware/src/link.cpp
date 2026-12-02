@@ -84,6 +84,7 @@ size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
         // entering: throw away half-read telemetry traffic from the radio
         while (ser.available()) ser.read();
         parser.reset();
+        ser.write('\n');        // end the half-sent telemetry so the radio sees a fresh line
         s_pt = true;
     }
     s_ptMs = millis();

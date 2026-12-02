@@ -92,10 +92,21 @@ function fakeRadio({ garbleOnce = false } = {}) {
     if (l === 'OTAEND') { st.ended = st.done === st.size; return say(st.ended ? '# OTA DONE, restarting\n' : '# OTA ERR incomplete\n'); }
     return say('# unknown command\n');
   };
+  const asm = { line: '\x07', junk: true };
   const transport = {
     label: 'fake FC',
     async open(cb) { onBytes = cb; },
-    async write(bytes) { for (const line of new TextDecoder().decode(bytes).split('\n').filter(Boolean)) handle(line); },
+    // Same line assembler as the rocket radio (portPoll): printable bytes
+    // only, and a line with any binary byte in it is dropped. It starts in
+    // the middle of a telemetry frame, as it does when passthrough opens.
+    async write(bytes) {
+      for (const b of bytes) {
+        if (b === 0x0a) { if (asm.line && !asm.junk) handle(asm.line); asm.line = ''; asm.junk = false; }
+        else if (b === 0x0d) {}
+        else if (b >= 0x20 && b < 0x7f) asm.line += String.fromCharCode(b);
+        else asm.junk = true;
+      }
+    },
     async close() {},
   };
   return { st, transport };

@@ -181,11 +181,21 @@ export class RadioConsole {
         return true;
       };
       this.waiters.push(fn);
-      this.send(`@PRS ${cmd}\n`).catch((e) => done(reject, e));
+      // The leading newline ends any half line in front of us. Through the FC
+      // that is telemetry the radio was getting until a moment ago, and the
+      // radio drops a text line that has binary bytes in front of it.
+      this.send(`\n@PRS ${cmd}\n`).catch((e) => done(reject, e));
     });
   }
-  readCfg() {
-    return this.request('CFG?', parseCfg);
+  // Asks up to `tries` times: the first request after opening can be lost.
+  async readCfg(tries = 3) {
+    for (let i = 1; ; i++) {
+      try {
+        return await this.request('CFG?', parseCfg, 1500);
+      } catch (e) {
+        if (i >= tries || !/No reply/.test(e.message)) throw e;
+      }
+    }
   }
   async applyCfg(s) {
     await this.request(cfgLine(s).trim(), (l) => (/^#\s*CFG OK/.test(l) ? true : null));
