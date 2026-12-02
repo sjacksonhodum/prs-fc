@@ -128,7 +128,7 @@ static void handlePvt(const uint8_t* p, GpsState& g) {
     if (!fix) g.fixType = 0;
     if ((p[11] & 0x03) == 0x03) {                     // date + time valid
         uint16_t y = le16(p + 4);
-        g.unix = daysFromCivil(y, p[6], p[7]) * 86400UL + p[8] * 3600UL + p[9] * 60UL + p[10];
+        g.unixTime = daysFromCivil(y, p[6], p[7]) * 86400UL + p[8] * 3600UL + p[9] * 60UL + p[10];
     }
 }
 
@@ -222,7 +222,7 @@ static void handleNmea(char* s, GpsState& g) {
             int dd = (f[9][0] - '0') * 10 + f[9][1] - '0';
             int mo = (f[9][2] - '0') * 10 + f[9][3] - '0';
             int yy = 2000 + (f[9][4] - '0') * 10 + f[9][5] - '0';
-            g.unix = daysFromCivil(yy, mo, dd) * 86400UL + hh * 3600UL + mm * 60UL + ss;
+            g.unixTime = daysFromCivil(yy, mo, dd) * 86400UL + hh * 3600UL + mm * 60UL + ss;
         }
     }
 }

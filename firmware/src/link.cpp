@@ -363,7 +363,7 @@ static size_t buildFrame(Slot s, crsf::FrameBuilder& b) {
         t.error_count = R.errorCount;
         t.pad_dist_m = sat_u16(R.padDistM);
         t.pad_bearing_deg = sat_u16(R.padBearingDeg);
-        t.gps_unix = g.unix;
+        t.gps_unix = g.unixTime;
         t.apogee_time_ds = sat_u16(fc.apogeeTimeMs() / 100.0f);
         t.flight_time_ds = sat_u16(fc.flightTimeMs(now) / 100.0f);
         t.io = (io::recording() ? 1 : 0) | (uint8_t)(pdb::mask() << 1);
