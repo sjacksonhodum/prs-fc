@@ -1,4 +1,4 @@
-// Rocket power distribution board (rev A, ~/Desktop/switch), plugged into the
+// PRS power distribution board (rev A), plugged into the
 // Foxeer H743's 8-pin ESC connector. Five switched battery outputs and one
 // pyro channel, all fail-off (10k pulldowns on the board).
 //

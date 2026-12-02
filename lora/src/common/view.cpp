@@ -52,7 +52,7 @@ const char* RocketView::stateName() const {
     return haveFast ? proto::stateName((FlightState)f.state) : "----";
 }
 
-// ------------------------------------------------------------------ OLED
+// OLED
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, PIN_OLED_RST, PIN_OLED_SCL, PIN_OLED_SDA);
 static bool s_on = true;
 

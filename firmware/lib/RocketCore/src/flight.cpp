@@ -27,7 +27,7 @@ void FlightComputer::begin(const FlightConfig& cfg) {
     apogeeMs_ = apogeeFlightMs_ = 0;
 }
 
-// ------------------------------------------------------------------ events
+// Events
 void FlightComputer::emit(EventCode c, EventSeverity sev, int32_t v, const char* fmt, ...) {
     uint8_t next = (evHead_ + 1) % EQ;
     if (next == evTail_) evTail_ = (evTail_ + 1) % EQ;   // drop oldest
@@ -60,7 +60,7 @@ uint32_t FlightComputer::flightTimeMs(uint32_t now) const {
     return now - launchMs_;
 }
 
-// ------------------------------------------------------------------ kalman
+// Kalman
 void FlightComputer::kfReset(float h) {
     h_ = h;
     v_ = 0;
@@ -105,7 +105,7 @@ void FlightComputer::kfUpdate(float z, float r) {
     P_[0][0] = p00; P_[0][1] = p01; P_[1][0] = p01; P_[1][1] = p11;
 }
 
-// ------------------------------------------------------------- calibration
+// Calibration
 void FlightComputer::restartCalibration(uint32_t now) {
     setState(FlightState::CALIBRATING, now);
     calibrated_ = false;
@@ -149,7 +149,7 @@ void FlightComputer::finishCalibration(uint32_t now, bool forced) {
          forced ? "CAL FORCED (MOVING?) P0=%.0f" : "CAL OK P0=%.0fPA", groundPa_);
 }
 
-// ------------------------------------------------------------------ inputs
+// Inputs
 void FlightComputer::onImu(uint32_t now, const float acc[3], const float gyroRaw[3], float dt, bool sat) {
     accSaturated = sat;
     for (int i = 0; i < 3; i++) lastAcc[i] = acc[i];
@@ -360,7 +360,7 @@ void FlightComputer::onBaro(uint32_t now, float pRaw, float tC) {
     }
 }
 
-// --------------------------------------------------------------------- tick
+// Tick
 void FlightComputer::updateLandedWindow(uint32_t now) {
     uint32_t b = now / 1000;
     if (b != lwBucket_) {
@@ -490,7 +490,7 @@ void FlightComputer::tick(uint32_t now) {
     }
 }
 
-// ---------------------------------------------------------------- commands
+// Commands
 bool FlightComputer::zeroBaro() {
     if (state_ != FlightState::PAD || lastPa_ <= 0) return false;
     groundPa_ = lastPa_;

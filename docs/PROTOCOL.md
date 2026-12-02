@@ -17,7 +17,6 @@ Every request gets exactly one reply with the same `cmd`. Max payload 16 KB. The
 - LOG_LIST has one log in format `prs3-logrec64`: raw 64-byte records, `firmware/lib/RocketCore/src/logrec.h`, converted by `web/src/shared/prs3.js`
 - requests over 1 KB are refused
 
-See `FIRMWARE_INTEGRATION.md`.
 
 ## Commands (0x5000 block)
 
@@ -92,19 +91,3 @@ STATUS includes `osdFont.checksum` (FNV-1a over the 256 decoded glyphs, see `fon
 ## I/O config sections
 
 `io` (`outputs[]`, `inputs[]`), `leds`, `recording.dvr` and `osd.debugInput` are described in `docs/IO.md`, with the exact fields in `web/src/shared/defaults.js`. Programs (`triggers[]`) gain `conditions.all[]` and the `wait`, `dvr`, `gpio` and `led` actions, plus the `pin_high`, `pin_low`, `dvr_start`, `dvr_stop` and `every` events.
-
-## Config changes in this revision
-
-- **Moved into default programs:**
-  - `recording.autoStart`, `recording.stopOnDisarm`, `recording.stopAfterLanding`
-  - `recording.dvr.followRecording`
-  - `receiver.switches` (all except arm)
-  - `beeper.onArm`, `beeper.onLaunch`, `beeper.onLowBattery`, `beeper.locatorAfterLandingS`
-  - `vtx.pitOnBoot`, `vtx.pitWhenDisarmed`
-  - `leds.overlays`
-
-  See `defaultPrograms()` in `web/src/shared/defaults.js`. The firmware mirror is `prsDefaultPrograms()` in `firmware/src/config_defaults.cpp`.
-- **Arm switch:** now `receiver.arm {channel, min, max}`.
-- **Programs:** may carry `builtin: true` and `group`.
-- **New event:** `aux_off` (switch leaves a range).
-- **Recording timeout:** `recording.timeout.onTimeout` is `stop` or `notify`.

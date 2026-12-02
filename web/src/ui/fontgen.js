@@ -68,7 +68,7 @@ function measureDiffers(family) {
   return c.measureText(probe).width !== a;
 }
 
-// ---- pixel helpers -----------------------------------------------------------
+// Pixel helpers
 
 function sample(ctx, w, h, threshold, ss = S) {
   const img = ctx.getImageData(0, 0, w * ss, h * ss).data;
@@ -108,7 +108,7 @@ export function applyOutline(px, w, h, mode) {
   return out;
 }
 
-// ---- symbols: drawn in 12×18 cell units ---------------------------------------
+// Symbols: drawn in 12×18 cell units
 
 const SYMBOL_DRAW = {
   0x01: (c) => { circle(c, 6, 9, 3.6); c.fill(); },
@@ -158,7 +158,7 @@ function battery(c, frac) {
   if (frac > 0) c.fillRect(4.4, 5.6 + 8.2 * (1 - frac), 3.2, 8.2 * frac);
 }
 
-// ---- generation -------------------------------------------------------------------
+// Generation
 
 export function generateGlyphs(opts) {
   const o = { ...FONT_DEFAULTS, ...opts };

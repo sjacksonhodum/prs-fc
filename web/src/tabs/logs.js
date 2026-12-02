@@ -6,6 +6,8 @@ import { LineChart } from '../ui/chart.js';
 import { createMap } from '../ui/map.js';
 import { parseAnyLog as parseLog } from '../shared/prs3.js';
 
+import { track } from '../core/stats.js';
+
 export const OPEN_LATEST = 'prs.openLatestLog';
 import { PHASES, PHASE_LABEL } from '../shared/constants.js';
 
@@ -49,7 +51,9 @@ export default {
         const f = await pickFile('.prslog,.bin');
         if (!f) return;
         try {
-          openLog(parseLog(new Uint8Array(await f.arrayBuffer())), f.name.replace(/\.\w+$/, ''), new Uint8Array(await f.arrayBuffer()));
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          openLog(parseLog(bytes), f.name.replace(/\.\w+$/, ''), bytes);
+          track('log_open', 'file', { kb: Math.round(bytes.length / 1024) });
         } catch (e) {
           toast(e.message, 'error');
         }
@@ -106,6 +110,7 @@ export default {
       try {
         const bytes = await fc.readLog(l.id, l.size, (f) => text(prog, `Downloading ${l.name} ${Math.round(f * 100)}%`));
         // The Foxeer firmware hands out its raw 64-byte flash records (.bin); both open here.
+        track('log_open', action === 'save' ? 'fc-save' : 'fc-view', { kb: Math.round(bytes.length / 1024) });
         if (action === 'save') download(`${fc.config.board.name}-${l.name}.${l.format === 'prs3-logrec64' ? 'bin' : 'prslog'}`, bytes);
         else openLog(parseLog(bytes), `${fc.config.board.name}-${l.name}`, bytes);
       } catch (e) {
@@ -155,9 +160,9 @@ export default {
       s.vbat.set(has('vbat') ? amin(col.vbat).toFixed(2) : '—');
 
       const exports = h('div', { class: 'row' },
-        button('CSV', { small: true, icon: 'download', onClick: () => download(`${name}.csv`, toCSV(log), 'text/csv') }),
-        button('JSON', { small: true, icon: 'download', onClick: () => download(`${name}.json`, JSON.stringify(toJSON(log)), 'application/json') }),
-        has('lat') && button('KML track', { small: true, icon: 'download', onClick: () => download(`${name}.kml`, toKML(log, name), 'application/vnd.google-earth.kml+xml') }),
+        button('CSV', { small: true, icon: 'download', onClick: () => { track('log_export', 'csv'); download(`${name}.csv`, toCSV(log), 'text/csv'); } }),
+        button('JSON', { small: true, icon: 'download', onClick: () => { track('log_export', 'json'); download(`${name}.json`, JSON.stringify(toJSON(log)), 'application/json'); } }),
+        has('lat') && button('KML track', { small: true, icon: 'download', onClick: () => { track('log_export', 'kml'); download(`${name}.kml`, toKML(log, name), 'application/vnd.google-earth.kml+xml'); } }),
         raw && button('Raw', { small: true, variant: 'ghost', icon: 'download', onClick: () => download(`${name}.prslog`, raw) }));
 
       const chartArea = h('div', { class: 'stack' });

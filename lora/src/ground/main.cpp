@@ -1,4 +1,4 @@
-// PRS LoRa — ground station radio (USB to the PC).
+// PRS LoRa ground radio (USB to the PC).
 //
 // USB line protocol (docs/GROUND_STATION.md, ground/README.md):
 //   radio -> PC   PRS <rssi> <snr> <hex>     one line per packet: the CRSF
@@ -181,7 +181,7 @@ static void usbPoll() {
     }
 }
 
-// ---------------------------------------------------------------- OLED
+// OLED
 // PRG button cycles: FLIGHT -> RECOVERY -> LINK -> EVENTS.
 enum Page { P_FLIGHT, P_RECOVERY, P_LINK, P_EVENTS, P_COUNT };
 static int page = P_FLIGHT;

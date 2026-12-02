@@ -18,7 +18,7 @@ const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] ?? true : null; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// ---- transports --------------------------------------------------------------
+// Transports
 class SimNodeTransport {
   kind = 'sim';
   label = 'in-process simulator';
@@ -58,7 +58,7 @@ class NodeSerialTransport {
   async close() { await new Promise((r) => this.port.close(() => r())); }
 }
 
-// ---- runner --------------------------------------------------------------------
+// Runner
 const results = [];
 async function check(name, fn) {
   const t0 = performance.now();

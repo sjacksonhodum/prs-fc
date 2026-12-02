@@ -90,7 +90,7 @@ export function loraAirtimeMs({ sf, bwKHz, cr }, payloadBytes) {
   return preamble + n * tSym;
 }
 
-// ---- Uplink commands (ground -> FC over LoRa) ----------------------------------
+// Uplink commands (ground -> FC over LoRa)
 //   'K' <seq u8> <cmd u8> <arg u8> <key u8> <crc8>
 // Deliberately limited: nothing here can arm the FC or fire pyro. `key` is a
 // per-craft byte so a second rocket on the same frequency ignores you; it is

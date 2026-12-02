@@ -17,37 +17,34 @@ The main link between the rocket and the ground. It uses two Heltec V3 boards, e
 
 ## Flashing
 
-Use the configurator's **Tools › Firmware flasher**.
+Use the configurator's **Firmware flasher**.
 
-**Rocket radio, already wired into the rocket:** pick **Rocket radio**, set **Connection: Through the flight computer**, and plug in only the FC's USB. This works like flashing an ELRS receiver through Betaflight passthrough:
-- The firmware update (about 40 s) and the **LoRa radio settings** go over the FC's link UART, so you never need to reach the Heltec's USB-C.
-- Telemetry to the radio pauses while you're connected and resumes 4 s after you close the connection.
-- The FC refuses passthrough in flight.
+- **Rocket radio already in the rocket:** pick **Rocket radio**, connection **Through the
+  flight computer**, and plug in only the FC's USB. The FC bridges USB to the radio, so the
+  update (about a minute) and the radio settings go over the link UART. Telemetry pauses
+  meanwhile. The FC refuses this in flight.
+- **Ground radio, first flash, or a radio that won't boot:** pick the radio, connection
+  **Heltec USB-C**, and flash. Then apply the same **LoRa radio settings** to both radios.
 
-**First flash, the ground radio, or a radio that no longer boots:** pick the radio, use **Heltec USB-C**, choose the release (or drop in `firmware-merged.bin`) and flash. Then apply the same **LoRa radio settings** to both radios.
+Updates are sent in CRC-checked chunks and the ESP32 verifies the whole image before
+switching to it, so a broken transfer leaves the old firmware running. You don't need to
+hold any buttons.
 
-To flash by hand: `pio run -e heltec_rocket -t upload` and `pio run -e heltec_ground -t upload`. To publish the images to the web flasher: `cd ../web && npm run firmware:release`.
+By hand: `pio run -e heltec_rocket -t upload` and `pio run -e heltec_ground -t upload`.
 
-If the board isn't found over USB-C:
-- Use a USB-C data cable; some are charge-only.
-- Hold PRG, tap RST, release PRG, then flash.
-
-**How the passthrough works:**
-- The configurator sends MSP `RADIO_PT` (0x5070) to the FC, and the FC relays the bytes to the Heltec. While the session lasts, the FC pauses telemetry.
-- The Heltec accepts text lines starting with `@PRS ` on that UART (`src/common/console.h`). Firmware updates go in 696-byte chunks, each with a CRC-32 and an acknowledgement. A garbled chunk is sent again.
-- At the end, the ESP32 checks the whole image before switching to it, so a broken transfer leaves the old firmware running.
+If the board isn't found over USB-C, try a data cable, or hold PRG, tap RST, release PRG.
 
 ## Wiring (rocket radio)
 
 | Heltec V3 | Foxeer H743 |
 |---|---|
-| pin 7 (TX), recommended, or the pin labelled **TX** | R7 (the link UART, `RX_UART` in `firmware/include/config.h`) |
-| pin 6 (RX), recommended, or the pin labelled **RX** | T7 |
+| pin 7, or the pin labelled **TX** | R7 (the link UART, `RX_UART` in `firmware/include/config.h`) |
+| pin 6, or the pin labelled **RX** | T7 |
 | 5V | 5V pad |
 | GND | GND |
 
 - **Either pair of pins works.** The rocket radio listens to both at 230400 baud and shows which one it uses: `FC OK … 6/7` or `… TXRX`.
-- **Pins 6/7 keep the Heltec's USB-C free and the signal clean.** The labelled TX/RX pins are shared with the USB chip: while the FC is wired there, flashing over the Heltec's USB-C fails, and long lines (firmware updates through the FC) can arrive corrupted. Short telemetry frames usually get through, so the link can look fine.
+- **Pins 6/7 are cleaner.** The labelled TX/RX pins are shared with the Heltec's USB chip, so flashing over its USB-C fails while the FC is wired there, and some long lines get corrupted. Updates through the FC still work; they just resend more.
 - **The Heltec's USB console runs at 230400 baud.** The ground radio's runs at 460800.
 - **Antenna:** fit it before powering up. Transmitting without one can damage the SX1262. Keep it outside carbon fibre, and away from the GPS and the DJI antennas.
 - **FC firmware:** must be built with `LINK_MODE LINK_MODE_LORA`, which is the default.

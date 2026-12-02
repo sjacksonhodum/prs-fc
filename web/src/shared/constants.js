@@ -91,10 +91,8 @@ export const MAG_TYPES = ['none', 'QMC5883L', 'HMC5883L', 'IST8310', 'LIS3MDL'];
 export const HIGHG_TYPES = ['none', 'ADXL375', 'H3LIS331DL'];
 export const BUSES = ['SPI1', 'SPI2', 'SPI3', 'SPI4', 'I2C1', 'I2C2', 'I2C3'];
 
-// The one supported board: Foxeer H743 (4-8S) running the ProjectRocketship-3
-// firmware in firmware/. Pin map mirrors firmware/include/board.h and
-// firmware/include/prs_pins.h. Motor/timer pads were read out of this board's
-// own Betaflight 4.5.3 config (FOXEERH743 target).
+// Foxeer H743. Pin map mirrors firmware/include/board.h and prs_pins.h; motor
+// pads are from the Betaflight FOXEERH743 target.
 export const DEFAULT_TARGET = 'FOXEER_H743';
 export const BOARD_TARGETS = {
   FOXEER_H743: {
@@ -155,7 +153,7 @@ export const LED_ROLES = [
 ];
 export const LED_EFFECTS = ['auto', 'solid', 'blink', 'breathe', 'strobe', 'rainbow', 'chase', 'off'];
 
-// ---- Triggers ---------------------------------------------------------------
+// Triggers
 
 export const TRIGGER_EVENTS = [
   { id: 'boot', group: 'System', label: 'Power on' },

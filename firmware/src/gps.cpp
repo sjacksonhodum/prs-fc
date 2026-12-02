@@ -22,7 +22,7 @@ static uint8_t s_cfgStep = 0;
 static uint32_t s_cfgNextMs = 0;
 static char s_status[24] = "SCANNING";
 
-// ------------------------------------------------------------------ UBX out
+// UBX out
 static void ubxSend(uint8_t cls, uint8_t id, const uint8_t* p, uint16_t len) {
     uint8_t h[6] = {0xB5, 0x62, cls, id, (uint8_t)(len & 0xFF), (uint8_t)(len >> 8)};
     uint8_t a = 0, b = 0;
@@ -85,7 +85,7 @@ static bool configStep() {
     }
 }
 
-// ------------------------------------------------------------------ helpers
+// Helpers
 static uint32_t daysFromCivil(int y, unsigned m, unsigned d) {
     y -= m <= 2;
     const int era = (y >= 0 ? y : y - 399) / 400;
@@ -95,7 +95,7 @@ static uint32_t daysFromCivil(int y, unsigned m, unsigned d) {
     return (uint32_t)(era * 146097 + (int)doe - 719468);
 }
 
-// ------------------------------------------------------------------ UBX in
+// UBX in
 static uint8_t u_buf[100];
 static uint16_t u_len = 0, u_idx = 0;
 static uint8_t u_cls = 0, u_id = 0, u_a = 0, u_b = 0, u_state = 0;
@@ -160,7 +160,7 @@ static bool ubxFeed(uint8_t c, GpsState& g) {
     return false;
 }
 
-// ------------------------------------------------------------------ NMEA in
+// NMEA in
 static char n_buf[100];
 static uint8_t n_idx = 0;
 static bool n_in = false;
@@ -248,7 +248,7 @@ static bool nmeaFeed(char c, GpsState& g) {
     return false;
 }
 
-// ------------------------------------------------------------------ public
+// Public
 namespace gps {
 
 void begin() {

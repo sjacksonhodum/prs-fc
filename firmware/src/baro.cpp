@@ -68,10 +68,8 @@ static bool tryInit(uint8_t addr) {
     if ((meas & 0xC0) != 0xC0) return false;
     if (!readCoeffs()) return false;
 
-    // Infineon errata: some parts report ~2x temperature until this
-    // undocumented sequence is written.
-// Infineon temperature errata workaround: measured to DOUBLE the thermal
-// drift on this board, so it is off. Build with -DBARO_ERRATA to enable.
+    // Infineon temperature errata workaround. It doubled the thermal drift on
+    // this board, so it is off; build with -DBARO_ERRATA to enable.
 #ifdef BARO_ERRATA
     wreg(0x0E, 0xA5); wreg(0x0F, 0x96); wreg(0x62, 0x02); wreg(0x0E, 0x00); wreg(0x0F, 0x00);
 #endif

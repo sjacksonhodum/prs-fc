@@ -1,4 +1,6 @@
-# LoRa ground receiver
+# Legacy LoRa ground receiver
+
+Superseded by the Heltec ground radio in [`../lora/`](../lora/). Kept for the older `'P'`/`'K'` packet format, which the simulator still uses.
 
 The hardware is the same as the projectrocketship-2 ground station: an RP2040 board and an RFM95 at 433 MHz on SPI (SCK GP18, MOSI GP19, MISO GP16, CS GP8, RESET GP9).
 

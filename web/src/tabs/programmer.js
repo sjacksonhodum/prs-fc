@@ -9,7 +9,7 @@ import { defaultPrograms } from '../shared/defaults.js';
 
 const GROUP_ORDER = ['Recording', 'DVR', 'Switches', 'Power', 'Recovery', 'Beeper', 'LEDs', 'Custom'];
 
-// ---- plain-English summaries --------------------------------------------------
+// Plain-English summaries
 // lower-case the first letter unless it starts an acronym (VTX, GPS, OSD, DVR)
 const lc = (s) => (/^[A-Z]{2}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 
@@ -54,7 +54,7 @@ export function describeProgram(t, cfg) {
   return `${s} → ${steps.join(', then ') || 'nothing'}`;
 }
 
-// ---- recipes ------------------------------------------------------------------
+// Recipes
 const A = (type, params = {}) => ({ type, params });
 const RECIPES = [
   { cat: 'Recording', name: 'Start the DVR when recording starts', make: () => ({ event: { type: 'record_start', params: {} }, actions: [A('dvr', { state: 'start' })] }) },
@@ -112,7 +112,7 @@ export default {
       button('Recipes', { icon: 'checklist', onClick: () => openRecipes() }),
       button('New program', { variant: 'primary', icon: 'plus', onClick: () => add() })));
 
-    // ---------------------------------------------------------------- list
+    // List
     const listEl = h('div', { class: 'prog-list' });
     function renderList() {
       const groups = {};
@@ -128,7 +128,7 @@ export default {
         : h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, 'No programs'), h('p', 'Start from a recipe or a blank program.')));
     }
 
-    // ---------------------------------------------------------------- editor
+    // Editor
     const editor = h('div');
     function renderEditor() {
       const i = selIdx();
@@ -212,7 +212,7 @@ export default {
           h('div', { class: 'rule' }, h('span', { class: 'rule-k' }, 'THEN'), h('div', { class: 'rule-v' }, steps)))));
     }
 
-    // ---------------------------------------------------------------- recipes
+    // Recipes
     function openRecipes() {
       const close = () => overlay.remove();
       const cats = [...new Set(RECIPES.map((r) => r.cat))];
@@ -230,7 +230,7 @@ export default {
       overlay.addEventListener('keydown', (e) => e.key === 'Escape' && close());
     }
 
-    // ---------------------------------------------------------------- side
+    // Side
     const pending = h('div', { class: 'stack', style: { gap: '6px' } });
     const renderPending = (s) => {
       const p = s?.pendingTriggers || [];

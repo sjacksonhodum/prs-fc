@@ -96,7 +96,7 @@ static bool armedForVtx() {
     return io::recording() || R.fc.inFlight();
 }
 
-// ----------------------------------------------------------- MSP requests
+// MSP requests
 static void handleRequest(uint8_t cmd, const uint8_t* p, uint8_t len) {
     uint8_t b[255];
     ByteWriter w(b, sizeof b);
@@ -205,7 +205,7 @@ static void handleRequest(uint8_t cmd, const uint8_t* p, uint8_t len) {
     reply(cmd, b, w.size());
 }
 
-// ------------------------------------------------------------- displayport
+// Displayport
 static void render() {
     OsdData d{};
     fillOsdData(d);

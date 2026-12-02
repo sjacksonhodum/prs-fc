@@ -2,7 +2,6 @@
 // drag-to-zoom). Single y-axis by design; legend always shown for >= 2 series.
 import { h, fill } from './dom.js';
 
-// Categorical slots, dark mode (validated against #14171a surface).
 // Categorical slots per theme, validated (dataviz validate_palette.js) against
 // #14171a (dark) and #ffffff (light). Light slots 2-5 sit under 3:1 contrast,
 // so every chart keeps a legend with live values in text colour.

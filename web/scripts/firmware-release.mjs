@@ -3,8 +3,8 @@
 //   cd lora && pio run              (Heltec V3 radios: .pio/build/heltec_*/firmware-merged.bin)
 //   cd web && npm run firmware:release
 // Copies the images to public/firmware/ and writes public/firmware/releases.json,
-// which the Firmware flasher tab offers as "Release". Both are build output
-// (git-ignored); deploy them with the site. Missing builds are skipped.
+// which the Firmware flasher tab offers as "Release". Commit them to publish.
+// Missing builds are skipped.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';

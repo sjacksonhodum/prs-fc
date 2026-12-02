@@ -1,14 +1,13 @@
 // Pure parsers for the ground-side radio links (testable in node).
 //
-// LoRa ground receiver (projectrocketship-2 GroundStation, or the PRS
-// receiver sketch): one packet per line on USB serial.
+// LoRa ground radio: one packet per line on USB serial.
 //   "50 0F 7F ..."               bare hex (v2 ground station format)
 //   "PRS -87 9.5 50 0F 7F ..."   hex with RSSI (dBm) and SNR (dB)
 //   "# anything"                 comment / log line
 // Uplink: write "TX:<hex>\n".
 //
 // ELRS: raw CRSF frames over the radio's USB serial, either from EdgeTX
-// "Telemetry Mirror" or from the ProjectRocketship-3 bridge script
+// "Telemetry Mirror" or from the bridge script
 // (radio/SCRIPTS/FUNCTIONS/rktlnk.lua, USB-VCP = LUA), which also passes our
 // command frames back up to the rocket.
 import { decodeLora } from './lora.js';

@@ -21,6 +21,7 @@ import blackbox from './blackbox.js';
 import logs from './logs.js';
 import cli from './cli.js';
 import flasher from './flasher.js';
+import settings from './settings.js';
 import { composite } from './composite.js';
 
 ports.title = 'Ports & buses';
@@ -34,13 +35,12 @@ const hardware = composite({ id: 'hardware', title: 'Ports & modules', icon: 'po
 const outputs = composite({ id: 'outputs', title: 'Outputs', icon: 'led', subs: [['servos', 'Servos', servos], ['leds', 'LEDs', leds], ['beeper', 'Beeper', beeper]] });
 const data = composite({ id: 'data', title: 'Blackbox', icon: 'blackbox', offline: true, subs: [['logs', 'Logs', logs], ['blackbox', 'Logging setup', blackbox]] });
 
-// Sidebar: 15 tabs in 5 groups.
 export const NAV = [
   ['Fly', [dashboard, preflight]],
   ['Flight logic', [recovery, programmer]],
   ['Radio & video', [link, camera, osd]],
   ['Hardware', [sensors, hardware, io, power, outputs]],
-  ['Data & tools', [data, cli, flasher]],
+  ['Data & tools', [data, cli, flasher, settings]],
 ];
 
 export const TABS = NAV.flatMap(([group, tabs]) => tabs.map((t) => Object.assign(t, { group })));

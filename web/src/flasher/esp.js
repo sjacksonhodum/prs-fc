@@ -50,7 +50,7 @@ export async function flashEsp(port, data, { eraseAll = false, log = () => {}, p
   throw new Error(`${lastErr?.message || 'flash failed'}. If the Heltec is wired to the FC, take its 5V wire off (TX/RX can stay) and try again: over USB it would otherwise try to power the whole FC`);
 }
 
-// ---- settings console ----------------------------------------------------------
+// Settings console
 export function parseCfg(line) {
   const m = line.match(/^#\s*CFG\s+(f=.*)$/);
   if (!m) return null;
@@ -347,7 +347,7 @@ export function espAppImage(data) {
   return app;
 }
 
-// ---- what a setting gets you ------------------------------------------------------
+// What a setting gets you
 // Mirrors the radios: 180-byte packets, a listen window after every second one
 // (lora/src/rocket/main.cpp budgetBps), 80% of that offered to the FC.
 const SNR_LIMIT = { 5: -2.5, 6: -5, 7: -7.5, 8: -10, 9: -12.5, 10: -15, 11: -17.5, 12: -20 };

@@ -1,6 +1,5 @@
 #pragma once
 // DVR remote trigger (RunCam DVR-S style H/L input).
-// Ported from projectrocketship v1 (STM32) and v2 (RP2040):
 //   idle    -> pin floats (input), the DVR's pull-up holds it high
 //   press   -> drive low for pulseMs, then float again
 //   gap     -> presses closer than minGapMs are queued, not dropped

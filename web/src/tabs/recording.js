@@ -94,7 +94,7 @@ export default {
     h('div', { class: 'fields' },
       field('Enabled', toggle({ path: `${dv}.enabled` })),
       field('Pin', pinRef(ctx, fc.config.recording.dvr.pin), { help: 'Wire to the DVR remote / H-L input and share ground. Motor pads work well.' }),
-      field('Drive', segmented({ path: `${dv}.drive`, small: true, options: [['open_drain', 'Open-drain'], ['push_pull', 'Push-pull low']] }), { help: 'Open-drain floats when idle and only ever pulls low (projectrocketship v1). Push-pull drives low, then returns to input (v2).' }),
+      field('Drive', segmented({ path: `${dv}.drive`, small: true, options: [['open_drain', 'Open-drain'], ['push_pull', 'Push-pull low']] }), { help: 'Open-drain floats when idle and only ever pulls low. Push-pull drives low, then returns to input.' }),
       field('Press length', number({ path: `${dv}.pulseMs`, min: 50, max: 5000, step: 50, unit: 'ms' }), { help: 'How long the line is held low. 1000 ms is a reliable RunCam press.' }),
       field('Minimum gap', number({ path: `${dv}.minGapMs`, min: 100, max: 10000, step: 100, unit: 'ms' }), { help: 'Presses closer than this are queued, not dropped.' }),
       field('Log starts after DVR', number({ path: `${dv}.logLeadMs`, min: 0, max: 10000, step: 250, unit: 'ms' }), { help: 'When logging starts on recording, wait this long for the DVR to spin up (v2 used 3 s).' }),

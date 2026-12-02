@@ -1,10 +1,7 @@
-// ============================================================================
-//  ProjectRocketship-3 — USER CONFIGURATION
-//  Everything you are likely to want to change lives in this file.
-// ============================================================================
+// PRS-FC user configuration.
 #pragma once
 
-// ---------------------------------------------------------------- radio link
+// Radio link
 // What is wired to the link UART (RX_UART):
 //   LINK_MODE_LORA    : a Heltec V3 running the PRS LoRa "rocket" firmware
 //                       (lora/ in this repo, flash it from the web flasher).
@@ -56,7 +53,7 @@
 #define AUTO_ARM           0
 #define RC_FINDME_CHANNEL  0       // switch to turn on the recovery buzzer
 
-// ------------------------------------------------------------------- OSD/MSP
+// OSD/MSP
 // Canvas size for MSP DisplayPort:
 //   DJI O3 / O4 (Betaflight mode)     : 53 x 20
 //   Caddx Vista / DJI V1 + WTFOS      : 60 x 22   (or 50 x 18 in HD mode)
@@ -85,19 +82,19 @@
 // starts on arm, stops on disarm and 30 s after landing.
 #define OSD_ARM_REPORT     1
 
-// ----------------------------------------------------------------------- GPS
+// GPS
 #define GPS_BAUD           115200   // target baud; autodetects 9600..230400
 #define GPS_RATE_HZ        10       // u-blox navigation rate
 #define GPS_CONFIGURE_UBLOX 1       // push airborne dyn model + rate + NAV-PVT
 
-// ------------------------------------------------------------------- battery
+// Battery
 #define VBAT_SCALE         11.0f    // board divider (Betaflight vbat_scale 110)
 #define CURRENT_SCALE_A_PER_V 35.4f // board current sensor (ArduPilot value)
 #define CURRENT_OFFSET_V   0.0f
 #define CELL_LOW_V         3.45f    // low-battery warning per cell
 #define BATTERY_CELLS      0        // 0 = autodetect from voltage at boot
 
-// ------------------------------------------------------------------- logging
+// Logging
 // In flight every IMU sample is logged: the IMU runs at 1 kHz (IMU_RATE_HZ),
 // so 1000 records/s x 64 B = 64 KB/s. The 16 MB flash holds ~4.3 minutes of
 // in-flight logging (a 4000 ft flight is ~1.5-3 min): download + erase the
@@ -107,17 +104,17 @@
 #define LOG_RATE_PAD_HZ    10       // on the pad / landed
 #define LOG_PRETRIGGER_MS  2000     // full-rate samples kept from BEFORE launch (128 KB RAM)
 
-// ---------------------------------------------------------------- watchdog
+// Watchdog
 #define WATCHDOG_TIMEOUT_MS 1500
 
-// ------------------------------------------------------------ flight tuning
+// Flight tuning
 // (see FlightConfig in lib/RocketCore/src/flight.h for all detection params)
 #define LAUNCH_ACCEL_G     2.5f
 #define APOGEE_LOCKOUT_MS  2000
 
 #define CRAFT_NAME         "ROCKET"
 
-// ------------------------------------------------------------- power board
+// Power board
 // 1 = rocket power distribution board on the 8-pin ESC connector (src/pdb.h):
 // M4/Curr/R8/M1/M2 switch CH1..CH5, M3 is its pyro channel (held low).
 // The FC's current sensing is off (the Curr pin is CH2). No servos.

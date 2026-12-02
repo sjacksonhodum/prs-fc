@@ -1,0 +1,53 @@
+# Usage stats
+
+A Cloudflare Worker that collects anonymous usage events from the configurator
+and shows them on a small dashboard. Free tier is plenty.
+
+## Setup
+
+```sh
+cd stats
+npm install
+npx wrangler login
+npx wrangler d1 create prs-stats        # copy the database_id into wrangler.toml
+npm run db:init
+npx wrangler secret put STATS_KEY       # any long random string, used to view the dashboard
+npm run deploy                          # prints https://prs-stats.<you>.workers.dev
+```
+
+Then point the configurator at it: on GitHub, **Settings → Secrets and variables →
+Actions → Variables**, add `STATS_URL` = `https://prs-stats.<you>.workers.dev/e`,
+and re-run the Pages workflow.
+
+If you use a custom domain for the configurator, add it to `ALLOWED_ORIGINS` in
+`wrangler.toml` and deploy again.
+
+## Viewing
+
+Open `https://prs-stats.<you>.workers.dev/?key=<STATS_KEY>`.
+`/api/summary?key=…&days=30` returns the same data as JSON.
+
+## What is collected
+
+| Event | Data |
+|---|---|
+| session | browser and OS name, language, screen size class, Web Serial/WebUSB support, installed as app, referring site, country (from Cloudflare) |
+| session_end | session length, number of tabs opened |
+| tab | tab id |
+| connect | USB or simulator, board, MCU, firmware version, SHA-256 hash of the board's unique ID |
+| connect_fail / disconnect | reason |
+| flash | target, method, success, duration |
+| log_open / log_export | source or format, size |
+| ground_connect | link type |
+| feature | first use per session of a command, save or the CLI |
+| error | first 64 characters of uncaught errors |
+
+Each browser gets a random ID. IP addresses are not stored. Events older than
+two years are deleted daily. Users can turn stats off in **Settings**, and
+browsers with Global Privacy Control start with it off.
+
+## Tests
+
+```sh
+npm test    # Node 22+
+```

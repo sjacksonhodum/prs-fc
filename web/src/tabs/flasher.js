@@ -5,6 +5,7 @@ import { toast, confirmDialog } from '../ui/toast.js';
 import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
+import { track } from '../core/stats.js';
 import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, openFcRadio, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
@@ -57,7 +58,7 @@ export default {
   },
 };
 
-// ---------------------------------------------------------------- shared bits
+// Shared bits
 function releasePicker(target, onPick) {
   const el = h('div', { class: 'small muted' }, 'Checking for published releases…');
   fetch('./firmware/releases.json').then((r) => r.json()).then((list) => {
@@ -108,7 +109,7 @@ function progressPanel(title, flashBtn) {
   return { el, L, setProgress, clear: () => (log.textContent = '') };
 }
 
-// ---------------------------------------------------------------- flight computer (DFU)
+// Flight computer (DFU)
 function mountFc(root, fc) {
   const usb = DfuDevice.supported();
   if (!usb) root.append(notice('WebUSB is not available in this browser, so only the simulated flasher works here. Use Chrome or Edge on desktop to flash hardware.'));
@@ -184,6 +185,8 @@ function mountFc(root, fc) {
     flashBtn.disabled = true;
     prog.clear();
     let dev;
+    const t0 = Date.now();
+    const done = (ok) => track('flash', 'fc', { method: opts.simulated ? 'sim' : 'dfu', ok, seconds: Math.round((Date.now() - t0) / 1000), fw: image.name?.slice(0, 40) });
     try {
       if (opts.simulated) {
         if (fc.connected && fc.sim && !opts.manual) {
@@ -232,11 +235,13 @@ function mountFc(root, fc) {
       setProgress('Done', 1);
       L(`Flashed ${image.name} successfully.`);
       toast('Firmware flashed', 'ok');
+      done(true);
     } catch (e) {
       if (e.name === 'NotFoundError') {
         L('No device selected.');
         setProgress('Cancelled', null);
       } else {
+        done(false);
         L(`ERROR: ${e.message}`);
         setProgress('Failed', null);
         toast(`Flashing failed: ${e.message}`, 'error', 6000);
@@ -248,7 +253,7 @@ function mountFc(root, fc) {
   }
 }
 
-// ---------------------------------------------------------------- LoRa radios (ESP32-S3)
+// LoRa radios (ESP32-S3)
 function mountEsp(root, device, fc, ctx) {
   const d = DEVICES[device];
   const serial = 'serial' in navigator;
@@ -349,6 +354,8 @@ function mountEsp(root, device, fc, ctx) {
     flashBtn.disabled = true;
     prog.clear();
     if (overFc) return flashOverFc(img).finally(() => (flashBtn.disabled = !images[device]));
+    const t0 = Date.now();
+    const done = (ok) => track('flash', device, { method: 'usb', ok, seconds: Math.round((Date.now() - t0) / 1000) });
     try {
       L('Select the Heltec\'s port (CP2102 / "USB to UART") in the browser prompt.');
       const port = await navigator.serial.requestPort();
@@ -357,11 +364,13 @@ function mountEsp(root, device, fc, ctx) {
       setProgress('Done', 1);
       L(`Flashed ${img.name}. Set the radio settings below (both radios must match).`);
       toast('Radio flashed', 'ok');
+      done(true);
     } catch (e) {
       if (e.name === 'NotFoundError') {
         L('No port selected.');
         setProgress('Cancelled', null);
       } else {
+        done(false);
         L(`ERROR: ${e.message}`);
         setProgress('Failed', null);
         toast(`Flashing failed: ${e.message}`, 'error', 6000);
@@ -386,6 +395,8 @@ function mountEsp(root, device, fc, ctx) {
 
   async function flashOverFc(img) {
     let con;
+    const t0 = Date.now();
+    const done = (ok) => track('flash', 'rocket', { method: con?.transport.constructor.name === 'FcBridgeTransport' ? 'fc-bridge' : 'fc-passthrough', ok, seconds: Math.round((Date.now() - t0) / 1000), lost: con?.otaStats?.lost, crc: con?.otaStats?.crc });
     try {
       const app = espAppImage(img.data);
       setProgress('Connecting', null);
@@ -412,7 +423,9 @@ function mountEsp(root, device, fc, ctx) {
       setProgress('Done', 1);
       L(after ? `Radio back up: firmware ${after.fw}, settings kept.` : 'Done. The radio did not answer yet; it may still be starting.');
       toast('Rocket radio updated', 'ok');
+      done(true);
     } catch (e) {
+      done(false);
       L(`ERROR: ${e.message}`);
       if (/No reply/.test(e.message) && con) {
         // Is the radio still there? A short command tells a dead radio from lost long lines.
@@ -430,7 +443,7 @@ function mountEsp(root, device, fc, ctx) {
   }
 }
 
-// ---------------------------------------------------------------- radio settings
+// Radio settings
 function radioSettingsPanel(device, fc, via) {
   let con = null;
   const status = h('span', { class: 'panel-sub' }, 'Not connected');
