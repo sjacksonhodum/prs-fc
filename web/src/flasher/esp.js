@@ -111,16 +111,25 @@ export class FcRadioTransport {
       throw e;
     }
     this.closed = false;
+    this.retries = 0;
+    await this.fc.setStream?.(false);           // keep the USB link free for the radio
     (async () => {
       while (!this.closed) {
         const item = this.queue.shift();
-        try {
-          const back = await this.fc.radioPassthrough(item?.bytes);
-          item?.resolve();
-          if (back?.length) onBytes(back);
-        } catch (e) {
-          item?.reject(e);
-          onError?.(e);
+        // A request the FC did not answer in time is sent again. Resending is
+        // safe: the radio ignores a repeated OTAW chunk and answers it again.
+        for (let attempt = 1; ; attempt++) {
+          try {
+            const back = await this.fc.radioPassthrough(item?.bytes);
+            item?.resolve();
+            if (back?.length) onBytes(back);
+            break;
+          } catch (e) {
+            if (/timeout/i.test(e.message) && attempt < 4 && !this.closed) { this.retries++; continue; }
+            item?.reject(e);
+            onError?.(e);
+            break;
+          }
         }
         if (!this.queue.length) await new Promise((r) => setTimeout(r, item ? 15 : 40));
       }
@@ -133,7 +142,11 @@ export class FcRadioTransport {
     }
     return Promise.all(parts);
   }
-  async close() { this.closed = true; }
+  async close() {
+    if (this.closed) return;
+    this.closed = true;
+    await this.fc.setStream?.(true);
+  }
 }
 
 const ERR_RE = /^# (?:CFG|OTA) ERR\s*(.*)$/;
@@ -214,9 +227,12 @@ export class RadioConsole {
       let next = null;
       for (let tries = 0; next == null; tries++) {
         try {
-          next = await this.request(line, (l) => { const m = l.match(/^# OTA OK (\d+)/); return m ? Number(m[1]) : null; }, 3000);
+          // Only an answer that moves past this chunk counts: a late reply to a
+          // resent earlier chunk still says the old offset.
+          next = await this.request(line, (l) => { const m = l.match(/^# OTA OK (\d+)/); return m && Number(m[1]) > off ? Number(m[1]) : null; }, 3000);
         } catch (e) {
-          if (tries >= 4 || !/crc|No reply/.test(e.message)) throw e;   // garbled on the wire: send it again
+          // garbled or lost on the wire: send it again
+          if (tries >= 4 || !/crc|No reply|timeout/i.test(e.message)) throw new Error(`${e.message} (at ${Math.round((off / app.length) * 100)}%, ${off} of ${app.length} bytes)`);
         }
       }
       off = next;

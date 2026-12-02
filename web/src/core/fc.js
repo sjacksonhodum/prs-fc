@@ -80,9 +80,14 @@ export class FcClient extends Emitter {
     this.emit('connected', this.info);
   }
 
+  // Live telemetry stream on/off (paused while a big transfer shares the USB link).
+  setStream(on) {
+    return this.request(CMD.STREAM_SET, new Uint8Array([on ? 30 : 0, 0]), { timeout: 500 }).catch(() => {});
+  }
+
   // Rocket LoRa radio through the FC (bench only): write bytes, get what it sent back.
   radioPassthrough(bytes = new Uint8Array(0)) {
-    return this.request(CMD.RADIO_PT, bytes, { timeout: 1500 });
+    return this.request(CMD.RADIO_PT, bytes, { timeout: 2500 });
   }
 
   async disconnect() {
