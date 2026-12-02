@@ -55,7 +55,7 @@ export function track(type, name, props, device) {
   sent++;
   queue.push({ t: type, n: name, p: props, d: device, ts: Date.now() });
   if (queue.length >= 40) flush();
-  else if (!timer) timer = setTimeout(flush, 30000);
+  else if (!timer) timer = setTimeout(flush, sent > queue.length ? 30000 : 5000);   // first batch soon
 }
 
 export function flush(final = false) {
