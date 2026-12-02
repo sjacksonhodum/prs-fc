@@ -140,7 +140,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       pulseMs: 400,
       runcamUart: 0,
       timeout: { enabled: true, durationS: 300, from: 'record_start', warnS: 30, onTimeout: 'stop' },
-      // RunCam-style DVR H/L trigger, ported from projectrocketship v1/v2:
+      // RunCam-style DVR H/L trigger:
       // float = idle, pull low for pulseMs = toggle record, minGapMs between pulses.
       dvr: { enabled: false, pin: (t.motorPads || [])[3]?.[1] || '', drive: 'open_drain', pulseMs: 1000, minGapMs: 1200, logLeadMs: 3000, statusInput: 0, autoResync: true },
     },

@@ -1,5 +1,4 @@
-// I/O core glue. Moved here from the old I/O-only main.cpp and wired to the
-// flight core: flight events feed the Programmer, Programmer actions reach the
+// I/O core: flight events feed the Programmer, and its actions drive the
 // beeper, the logger and the DVR.
 #include "io_core.h"
 #include "prs_config.h"

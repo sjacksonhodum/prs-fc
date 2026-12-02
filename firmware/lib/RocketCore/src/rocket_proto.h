@@ -1,10 +1,10 @@
-// ProjectRocketship-3 custom telemetry protocol.
+// PRS radio telemetry protocol.
 //
 // Carried inside CRSF frames of type 0x80 (which ExpressLRS forwards from the
 // flight controller to the handset/TX module). The first payload byte is our
 // sub-type. All multi-byte fields are LITTLE-endian.
 //
-// Mirror of this file in Python: ground/rocket_protocol.py  (keep in sync!)
+// Mirrored in web/src/shared/prs3.js and tools/ground/rocket_protocol.py.
 //
 // Ground -> rocket commands travel inside a CRSF MSP_WRITE (0x7C) extended
 // frame so that ExpressLRS will pass them up-link (it relays MSP frames from
@@ -119,7 +119,7 @@ enum Command : uint8_t {
 };
 constexpr uint16_t DANGER_KEY = 0x5AFE;   // required for erase / reboot / sim
 
-// ------------------------------------------------------------------ payloads
+// Payloads
 // Sizes include the sub-type byte.
 
 struct FastTelemetry {           // SUB_FAST

@@ -1,5 +1,6 @@
 // Ground-station widgets. Each one renders into a body element and listens to
 // the ground hub (gs), so it works from USB, LoRa or ELRS alike.
+import { track } from '../core/stats.js';
 import { h, text, fill, fmt, download } from '../ui/dom.js';
 import { metric, button, select, toggle, bar } from '../ui/components.js';
 import { toast, confirmDialog } from '../ui/toast.js';
@@ -235,7 +236,7 @@ export const WIDGETS = {
           : 'Sending… waiting for the rocket to confirm');
       };
 
-      // ---- arm: hold to arm, click to disarm
+      // Arm: hold to arm, click to disarm
       const holdMs = 1000;
       const holdFill = h('span', { class: 'hold-fill' });
       const armBtn = h('button', { type: 'button', class: 'ctl-big ctl-arm' }, holdFill, h('span', { class: 'hold-label' }, 'Hold to arm'));
@@ -261,7 +262,7 @@ export const WIDGETS = {
       const armHint = h('div', { class: 'ctl-hint' });
       const armFb = feedback('arm');
 
-      // ---- recording: one toggle
+      // Recording: one toggle
       const recBtn = h('button', { type: 'button', class: 'ctl-big ctl-recbtn', onclick: () => {
         const on = !!gs.state.recording;
         run('rec', on ? 'rec_stop' : 'rec_start', 0, on ? 'Stop recording' : 'Start recording');
@@ -500,7 +501,7 @@ async function simLora(api) {
   try { gs.startSim('lora'); } catch (e) { toast(e.message, 'error'); }
 }
 
-// ---- video -----------------------------------------------------------------------
+// Video
 function videoWidget(el, api) {
   const KEY = 'prs.gs.video';
   let prefs = {};
@@ -601,14 +602,14 @@ function videoWidget(el, api) {
   api.onDestroy(() => stop());
 }
 
-// ---- simulator controls ---------------------------------------------------------
+// Simulator controls
 function simWidget(el, api) {
   const { fc } = api;
   if (!fc.sim) return el.append(h('p', { class: 'small muted' }, 'Simulator only. Open the simulator to fly a virtual rocket.'));
   const flags = { gpsFail: false, rxFail: false, baroFail: false, imuFail: false };
   el.append(
     h('div', { class: 'row', style: { gap: '6px' } },
-      button('Launch', { variant: 'primary', icon: 'rocket', small: true, onClick: async () => { const r = await fc.simControl('launch'); toast(r.msg, r.ok ? 'info' : 'error'); } }),
+      button('Launch', { variant: 'primary', icon: 'rocket', small: true, onClick: async () => { track('sim_launch'); const r = await fc.simControl('launch'); toast(r.msg, r.ok ? 'info' : 'error'); } }),
       button('Reset flight', { small: true, icon: 'refresh', onClick: () => { fc.simControl('reset'); api.gs.clearFlight(); } }),
       button('Drain battery', { small: true, variant: 'ghost', onClick: () => fc.simControl('battery', { soc: 0.03 }) }),
       button('Recharge', { small: true, variant: 'ghost', onClick: () => fc.simControl('battery', { soc: 0.95 }) }),

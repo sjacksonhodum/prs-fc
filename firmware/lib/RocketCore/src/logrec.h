@@ -85,7 +85,7 @@ struct Session {
     char     note[24];
 };
 
-// ---- encode: returns false if it didn't fit (programming error)
+// Encode: returns false if it didn't fit (programming error)
 static inline void finish(uint8_t* r) {
     uint16_t c = crc16(r, REC_SIZE - 2);
     r[REC_SIZE - 2] = c & 0xFF;

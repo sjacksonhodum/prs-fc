@@ -22,7 +22,7 @@ uint8_t crc8(const uint8_t* data, size_t len) {
     return c;
 }
 
-// ---------------------------------------------------------------- builder
+// Builder
 FrameBuilder::FrameBuilder() : pos_(0), overflow_(false) { memset(buf_, 0, sizeof(buf_)); }
 
 void FrameBuilder::begin(uint8_t type, uint8_t sync) {
@@ -63,7 +63,7 @@ size_t FrameBuilder::finish() {
     return pos_ + 1;
 }
 
-// ---------------------------------------------------------------- parser
+// Parser
 bool Parser::feed(uint8_t b) {
     switch (state_) {
     case WAIT_SYNC:
@@ -115,7 +115,7 @@ void Parser::rescan(size_t from) {
     idx_ = 0;
     for (size_t i = from; i < n; i++) {
         // Re-feed; a good frame found here would be lost if a second complete
-        // frame is also inside — acceptable (cannot happen: n <= one frame).
+        // frame is also inside, acceptable (cannot happen: n <= one frame).
         if (feed(tmp[i])) {
             // Frame completed from replayed bytes; keep remaining bytes queued
             // by replaying them too (they belong to the next frame).
@@ -125,7 +125,7 @@ void Parser::rescan(size_t from) {
     }
 }
 
-// ---------------------------------------------------------------- helpers
+// Helpers
 bool decodeLinkStats(const uint8_t* p, size_t n, LinkStats& o) {
     if (n < 10) return false;
     o.upRssi1 = p[0];

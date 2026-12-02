@@ -15,7 +15,7 @@
 using namespace proto;
 
 namespace {
-// ---- element catalogue: the configurator's ids (web/src/shared/osd.js)
+// Element catalogue: the configurator's ids (web/src/shared/osd.js)
 enum Code : uint8_t {
   E_CRAFT, E_ARMED, E_PHASE, E_ALT, E_VS, E_MAXALT, E_MAXVEL, E_ACC, E_TILT, E_TIMER, E_CROSS, E_VBAT, E_CELL,
   E_CURRENT, E_MAH, E_SYS, E_RAILS, E_PYRO, E_REC, E_RECTO, E_LOG, E_RSSI, E_LQ, E_SNR, E_SATS, E_LAT, E_LON,
@@ -93,7 +93,7 @@ const char* nextObject(const char* p, char* out, size_t cap) {
   return e + 1;
 }
 
-// ---- data
+// Data
 const char* mmss(uint32_t ms, char* b, size_t n) {
   uint32_t s = ms / 1000;
   snprintf(b, n, "%02lu:%02lu", (unsigned long)(s / 60 % 100), (unsigned long)(s % 60));

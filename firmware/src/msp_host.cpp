@@ -29,7 +29,7 @@ using namespace proto;
 
 namespace {
 
-// ---- command ids (web/src/shared/constants.js CMD)
+// Command ids (web/src/shared/constants.js CMD)
 enum : uint16_t {
   FC_INFO = 0x5001, TELEMETRY = 0x5002, STREAM_SET = 0x5003, GPS_SV = 0x5004, STATUS = 0x5005,
   DOWNLINK = 0x5006, CONFIG_GET = 0x5010, CONFIG_SET = 0x5011, CONFIG_SAVE = 0x5012,
@@ -45,7 +45,7 @@ constexpr size_t TELEMETRY_SIZE = 220;     // web/src/shared/telemetry.js
 constexpr size_t RX_MAX = 6144;            // larger requests are drained and refused
 constexpr uint32_t ACTIVE_MS = 3000;
 
-// ---- configurator phase indices (constants.js PHASES)
+// Configurator phase indices (constants.js PHASES)
 enum : uint8_t { PH_W_SAFE, PH_W_PAD, PH_W_BOOST, PH_W_COAST, PH_W_APOGEE, PH_W_DROGUE, PH_W_MAIN, PH_W_LANDED };
 
 uint8_t crc8(uint8_t crc, uint8_t b) {
@@ -54,7 +54,7 @@ uint8_t crc8(uint8_t crc, uint8_t b) {
   return crc;
 }
 
-// ---- request parser
+// Request parser
 enum St : uint8_t { S_IDLE, S_X, S_DIR, S_FLAG, S_CMD0, S_CMD1, S_LEN0, S_LEN1, S_DATA, S_CRC };
 St s_st = S_IDLE;
 uint8_t s_crc = 0;
@@ -81,7 +81,7 @@ class BufPrint : public Print {
   size_t cap_, n_ = 0;
 };
 
-// ---- reply writer
+// Reply writer
 // Write all of it, but only as much as the USB queue has room for at a time:
 // a full queue makes the core drop the rest after USB_CDC_TRANSMIT_TIMEOUT,
 // which corrupted big replies (4 KB log chunks) when the host was a bit late.
@@ -119,7 +119,7 @@ void replyJson(uint16_t cmd, const JsonOut& j) { reply(cmd, (const uint8_t*)j.c_
 
 bool linkUp() { return R.link.lastFrameMs && millis() - R.link.lastFrameMs < 1500; }
 
-// ---- telemetry frame (220 bytes, field order of TELEMETRY_FIELDS)
+// Telemetry frame (220 bytes, field order of TELEMETRY_FIELDS)
 class Packer {
  public:
   explicit Packer(uint8_t* b) : b_(b) {}
@@ -218,7 +218,7 @@ void buildTelemetry(uint8_t* out) {
 }
 static_assert(TELEMETRY_SIZE == 220, "keep in sync with web/src/shared/telemetry.js");
 
-// ---- JSON replies
+// JSON replies
 void fcInfo(JsonOut& j) {
   char uid[12];
   snprintf(uid, sizeof uid, "%08lX", (unsigned long)sys::uniqueId());
@@ -475,7 +475,7 @@ void logList(JsonOut& j) {
   j.close('}');
 }
 
-// ---- COMMAND
+// COMMAND
 void command(const char* js) {
   char cmd[24] = "", st[16] = "", msg[96] = "";
   jsonStr(js, "cmd", cmd, sizeof cmd);

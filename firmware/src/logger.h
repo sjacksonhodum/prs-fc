@@ -1,8 +1,8 @@
-// What gets logged, and how often.
-//  * On the pad: 2 Hz to flash + a RAM ring of full-rate samples.
-//  * At launch: the ring (the 1.5 s BEFORE launch) is written first, then
-//    100 Hz for the whole flight.
-//  * Landed: back to 2 Hz (keeps the GPS track for hours).
+// What gets logged, and how often (rates in config.h).
+//  * Pad: LOG_RATE_PAD_HZ, plus a RAM ring of full-rate samples.
+//  * Launch: the ring (LOG_PRETRIGGER_MS before launch) is written first, then
+//    every IMU sample up to LOG_RATE_FLIGHT_HZ.
+//  * Landed: back to the pad rate.
 #pragma once
 #include <Arduino.h>
 #include "rocket_proto.h"

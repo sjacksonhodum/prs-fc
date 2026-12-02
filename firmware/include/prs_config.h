@@ -1,7 +1,7 @@
 #pragma once
 // Runtime configuration for the I/O modules. The configurator sends these as
 // JSON sections (io, leds, recording.dvr, osd.debugInput, triggers); the MSP
-// layer (Stage 1, docs/TEST_PLAN.md) parses JSON into these structs.
+// layer parses JSON into these structs.
 #include <stdint.h>
 
 constexpr uint8_t PRS_MAX_IO = 8;

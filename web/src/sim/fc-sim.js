@@ -1,4 +1,4 @@
-// Simulated PRS-FC. Speaks the same MSP v2 protocol the real firmware will,
+// Simulated PRS-FC. Speaks the same MSP v2 protocol as the firmware,
 // and implements the onboard logic: flight phase detection, pyro, power
 // rails, recording timeout, triggers, blackbox logging and the CLI.
 import { FrameParser, encodeFrame, DIR_FROM_FC, DIR_ERROR, encodeJSON, decodeJSON, encodeText, decodeText } from '../shared/msp.js';
@@ -1064,7 +1064,7 @@ export class FcSim {
     }
   }
 
-  // ---- DVR trigger (RunCam H/L input), ported from projectrocketship v1/v2 -------
+  // DVR trigger (RunCam H/L input).
   // Idle: pin floats. Toggle: drive low for pulseMs, then float. The DVR only
   // has a toggle input, so the FC tracks the state it believes the DVR is in.
 

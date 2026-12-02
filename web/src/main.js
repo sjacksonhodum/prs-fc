@@ -9,14 +9,16 @@ import { SENSORS, FLAG, PHASES, PHASE_LABEL } from './shared/constants.js';
 import { TABS, GROUPS, ALIASES, titleOf } from './tabs/index.js';
 import { subKey } from './tabs/composite.js';
 import { applyTheme, toggleTheme, currentTheme } from './ui/theme.js';
+import { pref } from './ui/prefs.js';
+import { track, startSession, deviceHash, enabled as statsOn, markStatsNoticeSeen, APP_VERSION } from './core/stats.js';
 import { sensorState, sensorStateText } from './ui/page.js';
 import { notificationCenter, issueBar } from './ui/notify.js';
 import { installPalette } from './ui/palette.js';
 import { confirmDialog } from './ui/toast.js';
 
-const state = { tab: null, cleanup: null };
+const state = { tab: null, cleanup: null, busy: false, auto: false, userDisconnect: false, connectedAt: 0 };
 
-// ---------------------------------------------------------------- shell
+// Shell
 applyTheme();
 let themeBtn;
 const paintThemeBtn = () => fill(themeBtn, icon(currentTheme() === 'dark' ? 'sun' : 'moon'));
@@ -24,7 +26,7 @@ const flagsEl = h('div', { class: 'header-flags', 'aria-label': 'Sensor status' 
 const connInfo = h('div', { class: 'row' });
 const connBtn = button('Connect', { variant: 'primary', icon: 'usb', onClick: () => connectSerial() });
 const simBtn = button('Simulator', { icon: 'rocket', onClick: () => connectSim() });
-const discBtn = button('Disconnect', { onClick: () => fc.disconnect() });
+const discBtn = button('Disconnect', { onClick: () => disconnect() });
 discBtn.hidden = true;
 
 const header = h('header', { class: 'app-header' },
@@ -35,7 +37,7 @@ const header = h('header', { class: 'app-header' },
   h('div', { class: 'header-right' },
     h('button', { type: 'button', class: 'kbd-hint', title: 'Command palette', onclick: () => palette.open() }, 'Search', h('kbd', navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K')),
     notificationCenter({ navigate: (id) => navigate(id), tabTitle: titleOf }),
-    (themeBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-icon', title: 'Light / dark', 'aria-label': 'Toggle light or dark theme', onclick: () => { toggleTheme(); paintThemeBtn(); if (state.tab) mount(state.tab); } })),
+    (themeBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-icon', title: 'Light / dark', 'aria-label': 'Toggle light or dark theme', onclick: () => toggleTheme() })),
     h('span', { class: 'header-sep' }),
     connInfo, simBtn, connBtn, discBtn));
 
@@ -59,7 +61,7 @@ async function save() {
   }
 }
 
-// ---------------------------------------------------------------- nav
+// Nav
 function renderNav() {
   clear(nav);
   for (const g of GROUPS) {
@@ -94,6 +96,7 @@ function mount(id) {
   state.cleanup?.();
   state.cleanup = null;
   state.tab = tab.id;
+  if (!tab.subs) track('tab', tab.id);
   renderNav();
   clear(main);
   const page = h('div', { class: 'page' });
@@ -132,6 +135,10 @@ function mount(id) {
 }
 
 window.addEventListener('hashchange', () => mount(location.hash.replace('#/', '')));
+document.addEventListener('prs-theme', () => {
+  paintThemeBtn();
+  if (state.tab) mount(state.tab);
+});
 
 // The Foxeer H743 firmware keeps its settings in firmware/include/config.h.
 function readOnlyNotice() {
@@ -141,7 +148,7 @@ function readOnlyNotice() {
       'Live data, commands, logs and the CLI work. The power board channels (Power tab) are saved to the FC. Pyro deployment, servos and VTX control are not implemented in this firmware.'));
 }
 
-// ---------------------------------------------------------------- welcome
+// Welcome
 function welcome(tab) {
   const supported = SerialTransport.supported();
   return h('div', {},
@@ -162,7 +169,7 @@ function welcome(tab) {
         h('ol', { class: 'steps small' }, h('li', 'Plug the FC in over USB'), h('li', 'Click Connect and pick the port'), h('li', 'Check status flags in the header')))));
 }
 
-// ---------------------------------------------------------------- connection
+// Connection
 async function connectSerial(returnTo) {
   if (!SerialTransport.supported()) return toast('Web Serial is not available in this browser', 'error');
   let t;
@@ -179,17 +186,38 @@ async function connectSim(returnTo) {
   await connect(new SimTransport(), returnTo);
 }
 
-async function connect(transport, returnTo) {
+async function connect(transport, returnTo, auto = false) {
+  if (state.busy) return;
+  state.busy = true;
+  state.auto = auto;
   try {
     connBtn.disabled = simBtn.disabled = true;
     await fc.connect(transport);
   } catch (e) {
-    toast(e.message, 'error', 6000);
+    if (!auto) toast(e.message, 'error', 6000);
+    track('connect_fail', transport.kind === 'sim' ? 'sim' : /No response/.test(e.message) ? 'no response' : e.name || 'error');
   } finally {
     connBtn.disabled = simBtn.disabled = false;
+    state.busy = false;
   }
   if (fc.connected && returnTo) navigate(returnTo);
 }
+
+function disconnect() {
+  state.userDisconnect = true;
+  return fc.disconnect();
+}
+
+// Reconnect to a flight computer this browser has used before (STM32 USB).
+async function autoConnect() {
+  if (!pref('autoReconnect') || fc.connected || state.busy || !SerialTransport.supported()) return;
+  const ports = (await navigator.serial.getPorts()).filter((p) => p.getInfo?.().usbVendorId === 0x0483 && !p.readable);
+  for (const port of ports) {
+    await connect(new SerialTransport(port), null, true);
+    if (fc.connected) return;
+  }
+}
+if (SerialTransport.supported()) navigator.serial.addEventListener('connect', () => setTimeout(autoConnect, 800));
 
 fc.on('connected', (info) => {
   connBtn.hidden = simBtn.hidden = true;
@@ -199,10 +227,18 @@ fc.on('connected', (info) => {
     h('span', { class: 'small dim' }, info.name),
     h('span', { class: 'tiny muted mono' }, info.boardLabel || info.board));
   toast(`Connected to ${info.name} (${info.fw})`, 'ok');
-  mount(state.tab === 'flasher' ? 'preflight' : state.tab || 'preflight');
+  state.connectedAt = Date.now();
+  state.userDisconnect = false;
+  if (statsOn()) {
+    deviceHash(fc.sim ? null : info.uid).then((d) => track('connect', undefined, {
+      via: fc.sim ? 'sim' : 'usb', auto: state.auto, board: info.board, mcu: info.mcu, fw: info.fw, api: info.api,
+    }, d));
+  }
+  mount(state.tab === 'flasher' && !state.auto ? 'preflight' : state.tab || 'preflight');
 });
 
 fc.on('disconnected', ({ dfu }) => {
+  track('disconnect', dfu ? 'dfu' : state.userDisconnect ? 'user' : 'lost', { seconds: Math.round((Date.now() - state.connectedAt) / 1000) });
   connBtn.hidden = simBtn.hidden = false;
   discBtn.hidden = true;
   fill(connInfo);
@@ -240,7 +276,7 @@ window.addEventListener('beforeunload', (e) => {
   if (fc.connected && fc.dirty.size) e.preventDefault();
 });
 
-// ---------------------------------------------------------------- status flags
+// Status flags
 const FLAG_HELP = {
   off: 'not configured',
   err: 'configured but not detected',
@@ -281,7 +317,7 @@ fc.on('telemetry', (t) => {
   renderFlags(t);
 });
 
-// ---------------------------------------------------------------- statusbar
+// Statusbar
 function renderStatusbar() {
   const t = fc.telemetry;
   const s = fc.stats;
@@ -295,7 +331,7 @@ function renderStatusbar() {
         ['Battery', t ? `${t.vbat.toFixed(2)} V` : '—'],
       ]
     : [['Port', 'not connected']];
-  const right = fc.connected ? [['Firmware', fc.info.fw], ['Board', fc.info.board], ['API', fc.info.api]] : [['Configurator', '0.1.0']];
+  const right = fc.connected ? [['Firmware', fc.info.fw], ['Board', fc.info.board], ['API', fc.info.api]] : [['Configurator', APP_VERSION]];
   fill(statusbar, 
     ...items.map(([k, v]) => h('span', `${k} `, h('b', String(v ?? '—')))),
     h('span', { class: 'spacer' }),
@@ -304,7 +340,7 @@ function renderStatusbar() {
 fc.on('stats', renderStatusbar);
 renderStatusbar();
 
-// ---------------------------------------------------------------- command palette
+// Command palette
 const palette = installPalette(() => {
   const tabs = [
     ...TABS.map((t) => ({ kind: 'tab', label: t.title, keywords: `${t.group} ${t.id}`, icon: t.icon, run: () => navigate(t.id) })),
@@ -317,7 +353,7 @@ const palette = installPalette(() => {
     ...tabs,
     act('Connect over USB', () => connectSerial(), () => !c(), 'usb'),
     act('Open simulator', () => connectSim(), () => !c(), 'rocket', 'demo'),
-    act('Disconnect', () => fc.disconnect(), c, 'plug'),
+    act('Disconnect', () => disconnect(), c, 'plug'),
     act('Save to FC', save, () => c() && fc.dirty.size > 0, 'check', 'write eeprom'),
     act('Revert unsaved changes', () => fc.revert(), () => c() && fc.dirty.size > 0, 'refresh'),
     act('Arm', async () => {
@@ -333,15 +369,21 @@ const palette = installPalette(() => {
     act('DVR: toggle recording', async () => { const r = await fc.command('dvr', { state: 'toggle' }); if (!r.ok) toast(r.msg, 'error'); }, () => c() && fc.config.recording.dvr.enabled, 'recording', 'dvr runcam'),
     act('LEDs: rainbow test', () => fc.command('led', { target: 'all', effect: 'rainbow', seconds: 5 }), c, 'led', 'neopixel'),
     act('LEDs: back to auto', () => fc.command('led', { target: 'all', effect: 'auto' }), c, 'led', 'neopixel'),
-    act('Toggle light / dark theme', () => { toggleTheme(); paintThemeBtn(); mount(state.tab); }, null, 'sun', 'theme mode'),
+    act('Toggle light / dark theme', () => toggleTheme(), null, 'sun', 'theme mode'),
     act('Locator beeper on', () => fc.command('buzzer', { pattern: 'beacon' }), c, 'chevron', 'buzzer'),
     act('Locator beeper off', () => fc.command('buzzer', { pattern: 'off' }), c, 'chevron', 'buzzer'),
-    act('Simulator: launch', async () => { const r = await fc.simControl('launch'); toast(r.msg, r.ok ? 'info' : 'error'); }, () => fc.sim, 'rocket', 'ignite'),
+    act('Simulator: launch', async () => { track('sim_launch'); const r = await fc.simControl('launch'); toast(r.msg, r.ok ? 'info' : 'error'); }, () => fc.sim, 'rocket', 'ignite'),
     act('Simulator: reset flight', () => fc.simControl('reset'), () => fc.sim, 'refresh'),
   ];
 });
 
-// ---------------------------------------------------------------- boot
+// Boot
 if (import.meta.env.DEV) window.__prs = { fc };
 paintThemeBtn();
+startSession({ theme: currentTheme(), autoReconnect: pref('autoReconnect') });
 mount(location.hash.replace('#/', '') || 'preflight');
+autoConnect();
+if (statsOn() && !pref('statsNoticeSeen')) {
+  setTimeout(() => toast('PRS-FC sends anonymous usage stats (no logs or personal data). You can turn this off in Settings.', 'info', 9000), 1500);
+  markStatsNoticeSeen();
+}

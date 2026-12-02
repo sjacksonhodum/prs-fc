@@ -1,4 +1,4 @@
-// ProjectRocketship-3 (Foxeer H743 firmware) wire formats, web side.
+// Foxeer H743 firmware wire formats, web side.
 // Mirror of firmware/lib/RocketCore/src/{rocket_proto,logrec}.h and
 // firmware/tools/ground/rocket_protocol.py. Keep the three in sync.
 //
@@ -149,7 +149,7 @@ export function buildCommandFrame({ cmd, key = 0, arg = 0, seq = 0 }) {
   return out;
 }
 
-// ---- flash log (64-byte records, firmware/lib/RocketCore/src/logrec.h) ----
+// Flash log (64-byte records, firmware/lib/RocketCore/src/logrec.h)
 
 export const LOGREC_SIZE = 64;
 const T_SAMPLE = 1, T_EVENT = 2, T_SESSION = 3, T_SYSTEM = 4;

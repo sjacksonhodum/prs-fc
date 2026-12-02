@@ -59,7 +59,7 @@ export function codeLabel(code) {
   return 'Spare';
 }
 
-// ---- .mcm (MAX7456 character memory) ---------------------------------------
+// .mcm (MAX7456 character memory)
 // Text file: "MAX7456" then 256 × 64 lines of 8 binary digits. Each glyph is
 // 54 data bytes (4 px per byte, 2 bits each) + 10 padding bytes.
 // Pixel bits: 00 black, 10 white, 01 transparent.

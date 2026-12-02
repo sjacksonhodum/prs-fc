@@ -3,6 +3,7 @@
 import { h, fill } from '../ui/dom.js';
 import { tabsBar } from '../ui/components.js';
 import { pageHeader } from '../ui/page.js';
+import { track } from '../core/stats.js';
 
 export const subKey = (id) => `prs.sub.${id}`;
 
@@ -27,6 +28,7 @@ export function composite({ id, title, icon, offline = false, subs }) {
         cleanup?.();
         fill(body);
         const [, , mod] = subs.find(([sid]) => sid === cur);
+        track('tab', `${id}/${cur}`);
         if (!ctx.fc.connected && !mod.offline) {
           body.append(h('div', { class: 'empty' }, h('div', { class: 'empty-title' }, 'Connect to use this'), h('p', 'This part needs a flight computer or the simulator.')));
           return;

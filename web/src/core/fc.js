@@ -1,6 +1,7 @@
 // Configurator-side FC client: request/response over MSP v2, telemetry
 // stream, config cache with per-section dirty tracking, event log.
 import { Emitter } from './emitter.js';
+import { track } from './stats.js';
 import { FrameParser, encodeFrame, DIR_ERROR, encodeJSON, decodeJSON, encodeText, decodeText } from '../shared/msp.js';
 import { CMD } from '../shared/constants.js';
 import { decodeTelemetry } from '../shared/telemetry.js';
@@ -40,9 +41,7 @@ export class FcClient extends Emitter {
     return this.transport?.kind === 'sim';
   }
 
-  // Firmware that keeps its settings in compiled-in config (Foxeer H743 build).
-  // Foxeer firmware: settings are compiled in, except `writableSections`
-  // (the power board channels), which CONFIG_SET / CONFIG_SAVE accept.
+  // Foxeer firmware: settings are compiled in, except `writableSections`.
   canWrite(section) {
     return !this.readOnly || (this.info?.writableSections || []).includes(section);
   }
@@ -225,6 +224,7 @@ export class FcClient extends Emitter {
   }
 
   command(cmd, args = {}) {
+    if (!this.sim) track('feature', `cmd:${cmd}`);
     return this.request(CMD.COMMAND, encodeJSON({ cmd, ...args }), { json: true });
   }
 
@@ -233,6 +233,7 @@ export class FcClient extends Emitter {
   }
 
   cli(line) {
+    track('feature', 'cli');
     return this.request(CMD.CLI, encodeText(line), { timeout: 3000 }).then(decodeText);
   }
 
@@ -272,6 +273,7 @@ export class FcClient extends Emitter {
 
   async save() {
     const sections = [...this.dirty].filter((s) => this.canWrite(s));
+    track('feature', 'save');
     if (!sections.length) throw new Error('This firmware\'s settings are compiled in: edit firmware/include/config.h and reflash');
     for (const section of sections) {
       // Partly writable firmware: send only the keys it takes (keeps requests small).

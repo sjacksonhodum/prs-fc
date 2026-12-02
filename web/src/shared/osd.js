@@ -170,7 +170,7 @@ export function elementText(el, d, ctx) {
   return { raw, text: [...s].slice(0, elementWidth(el, d, ctx)).join('') };
 }
 
-// ---- Presets ---------------------------------------------------------------
+// Presets
 // Positions are anchored so the same preset fits PAL, NTSC and HD grids.
 // [id, anchor, row offset]
 export const OSD_PRESETS = {

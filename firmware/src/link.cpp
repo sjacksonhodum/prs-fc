@@ -253,7 +253,7 @@ void poll() {
     }
     R.link.crcErrors = parser.crcErrors;
 
-    // ---- telemetry budget
+    // Telemetry budget
     uint32_t now = millis();
     s_budget += (now - s_lastBudgetMs) * (s_bytesPerSec / 1000.0f);
     s_lastBudgetMs = now;
@@ -309,7 +309,7 @@ void poll() {
 
 }  // namespace link
 
-// ----------------------------------------------------------------- frames
+// Frames
 static size_t buildFrame(Slot s, crsf::FrameBuilder& b) {
     const FlightComputer& fc = R.fc;
     const GpsState& g = R.gps;

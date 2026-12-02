@@ -54,7 +54,7 @@ uint32_t OsdCanvas::rowHash(int r) const {
     return h;
 }
 
-// ------------------------------------------------------------------ render
+// Render
 static void fmtCoord(char* out, size_t n, const char* label, int32_t e7) {
     // Full 7-decimal precision: this is what you read out to find the rocket.
     long whole = labs((long)(e7 / 10000000));
@@ -73,7 +73,7 @@ void osdRender(const OsdData& d, OsdCanvas& c) {
 
     FlightState st = (FlightState)d.state;
 
-    // ---- row 0: state + flight clock
+    // Row 0: state + flight clock
     snprintf(b, sizeof b, "[%s]%s", stateName(st), (d.flags & F_ARMED) ? " ARMED" : "");
     c.print(0, M, b);
     if (d.flightMs > 0) {
@@ -81,7 +81,7 @@ void osdRender(const OsdData& d, OsdCanvas& c) {
         c.printRight(0, b, M);
     }
 
-    // ---- row 1: link + battery
+    // Row 1: link + battery
     if (d.flags & F_LINK) snprintf(b, sizeof b, "LQ%3u %4dDB", d.lq, d.rssiDbm);
     else snprintf(b, sizeof b, "LINK --");
     c.print(1, M, b);
@@ -89,7 +89,7 @@ void osdRender(const OsdData& d, OsdCanvas& c) {
     else snprintf(b, sizeof b, "%4.1fV", d.vbat);
     c.printRight(1, b, M);
 
-    // ---- row 2: warnings (rotating, blinking) ; SIM is always shown
+    // Row 2: warnings (rotating, blinking) ; SIM is always shown
     const char* warn[10];
     int nw = 0;
     if (d.flags & F_WARM_RESTART) warn[nw++] = "REBOOTED IN FLIGHT";
@@ -117,7 +117,7 @@ void osdRender(const OsdData& d, OsdCanvas& c) {
         c.printCenter(3, b);
     }
 
-    // ---- flight data (left) and GPS (right)
+    // Flight data (left) and GPS (right)
     char L[6][24], R[6][24];
     int nl = 0, nr = 0;
     snprintf(L[nl++], 24, "ALT  %6.0f%s", d.altM * k, U);
@@ -145,7 +145,7 @@ void osdRender(const OsdData& d, OsdCanvas& c) {
         for (int i = 0; i < nr && r < c.rows() - 3; i++) c.print(r++, M, R[i]);
     }
 
-    // ---- bottom: coordinates (always — last known if fix lost)
+    // Bottom: coordinates (always; last known if the fix is lost)
     char la[32], lo[32];
     if (d.latE7 != 0 || d.lonE7 != 0) {
         fmtCoord(la, sizeof la, "LAT", d.latE7);

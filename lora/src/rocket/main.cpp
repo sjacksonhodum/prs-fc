@@ -1,4 +1,4 @@
-// PRS LoRa — rocket radio.
+// PRS LoRa rocket radio.
 //
 // Sits between the flight computer's link UART and the SX1262:
 //   FC -> radio : CRSF frames (fast / status / event telemetry). Queued and
@@ -10,10 +10,9 @@
 // the radio listens for a short window, which is when the ground transmits.
 // No flight logic runs here: if this board resets, the FC flies on.
 //
-// FC passthrough: on the bench the configurator can reach this board through
-// the FC's USB (MSP RADIO_PT). Those arrive on the FC UART as text lines
-// starting with "@PRS " (settings, firmware update; common/console.h), and
-// the replies go back the same way.
+// On the bench the configurator reaches this board through the FC's USB (MSP
+// RADIO_BRIDGE or RADIO_PT): text lines starting with "@PRS " (settings,
+// firmware update; common/console.h), replies the same way.
 #include <Arduino.h>
 #include "common/board.h"
 #include "common/settings.h"
@@ -25,7 +24,7 @@
 
 static RocketView view;
 
-// ---- outgoing frame queue
+// Outgoing frame queue
 struct QFrame { uint8_t len; bool event; uint8_t data[crsf::MAX_FRAME]; };
 static constexpr int QN = 32;
 static QFrame q[QN];
@@ -58,7 +57,7 @@ static void qPush(const uint8_t* f, size_t n, bool event) {
     qBytes += n;
 }
 
-// ---- radio state
+// Radio state
 enum class RS { IDLE, TX, WINDOW };
 static RS rs = RS::IDLE;
 static uint8_t txBuf[air::MAX_PACKET];
@@ -283,7 +282,7 @@ static void fcPoll() {
     for (Port& p : ports) portPoll(p);
 }
 
-// ---- OLED: bench / pad check. Is the FC talking? Is the ground heard?
+// OLED: bench / pad check. Is the FC talking? Is the ground heard?
 static void draw() {
     uint32_t now = millis();
     char a[8];

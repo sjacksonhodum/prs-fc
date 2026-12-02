@@ -82,7 +82,7 @@ private:
     bool underflow_ = false;
 };
 
-// Saturating conversions — telemetry must never wrap a big number into a
+// Saturating conversions: telemetry must never wrap a big number into a
 // small/negative one (e.g. 40 000 m showing as -25 536 m).
 static inline int16_t sat_i16(float v) {
     if (v != v) return 0;              // NaN

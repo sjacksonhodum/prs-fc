@@ -41,7 +41,7 @@ constexpr size_t MAX_PAYLOAD = 60;   // MAX_FRAME - sync - len - type - crc
 
 uint8_t crc8(const uint8_t* data, size_t len);
 
-// ---- Builder ---------------------------------------------------------------
+// Builder
 // Usage: b.begin(T_GPS); b.w.i32be(...); ...; size_t n = b.finish();
 // The writer `w` writes into the payload area.
 struct ByteSink;  // fwd (not used)
@@ -79,7 +79,7 @@ private:
     bool overflow_;
 };
 
-// ---- Parser ----------------------------------------------------------------
+// Parser
 // Byte-at-a-time, resynchronising parser. Robust against garbage, partial
 // frames and line noise: a bad length or CRC drops the frame and re-hunts
 // for the next sync byte starting from the byte after the bad one.
@@ -113,7 +113,7 @@ private:
     void rescan(size_t from);
 };
 
-// ---- Helpers for standard frames -------------------------------------------
+// Helpers for standard frames
 struct LinkStats {
     uint8_t upRssi1;      // -dBm
     uint8_t upRssi2;      // -dBm

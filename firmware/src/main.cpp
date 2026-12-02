@@ -1,18 +1,8 @@
-// ============================================================================
-//  ProjectRocketship-3 flight computer firmware
-//  Target: Foxeer H743 (4-8S) flight controller, repurposed.
+// PRS-FC flight computer firmware for the Foxeer H743.
 //
-//  Sensors : IMU (MPU6000/6500/ICM42688P) 500 Hz, DPS310 baro 64 Hz, GPS 10 Hz
-//  Downlink: ExpressLRS receiver (CRSF telemetry / Airport)
-//  OSD     : MSP DisplayPort to a DJI O4 / O3 / Vista / Walksnail / HDZero
-//  Logging : 16 MB onboard flash, 100 Hz in flight
-//  I/O     : motor pads as GPIO, DVR trigger, NeoPixels, Programmer (io_core)
-//  USB     : text console + MSP v2 for the web configurator (msp_host)
-//
-//  Main loop is cooperative and never blocks: every module does a bounded
-//  amount of work per call. A hardware watchdog resets the MCU if the loop
-//  ever stalls; flight state survives that reset (RTC backup registers).
-// ============================================================================
+// The main loop is cooperative: every module does a bounded amount of work per
+// call. The watchdog resets the MCU if the loop stalls, and the flight state
+// survives that reset in the RTC backup registers.
 #include <Arduino.h>
 #include <stdarg.h>
 #include "board.h"
@@ -53,7 +43,7 @@ static FlightSim s_sim;
 static uint32_t s_simEndMs = 0;
 static float s_simBaroAcc = 0;
 
-// ------------------------------------------------------------------ flags
+// Flags
 uint16_t Rocket::flags() const {
     uint32_t now = millis();
     uint16_t f = 0;
@@ -76,7 +66,7 @@ uint16_t Rocket::flags() const {
     return f;
 }
 
-// ----------------------------------------------------------------- events
+// Events
 void postEvent(EventCode code, EventSeverity sev, int32_t value, const char* fmt, ...) {
     EventMsg e{};
     e.seq = s_evSeq++;
@@ -129,7 +119,7 @@ static void drainFlightEvents() {
     }
 }
 
-// --------------------------------------------------------------- commands
+// Commands
 bool runCommand(const CommandMsg& c, const char* src) {
     FlightState st = R.fc.state();
     bool ground = (st == FlightState::PAD || st == FlightState::LANDED || st == FlightState::CALIBRATING);
@@ -213,7 +203,7 @@ static void onLinkCommand(const CommandMsg& c) {
     runCommand(c, "RADIO");
 }
 
-// ------------------------------------------------------------- CPU load
+// CPU load
 // The loop never sleeps, so "busy" = time spent beyond an empty pass. Each
 // second: load = sum(pass time - fastest pass) / elapsed. Idle passes add
 // ~0; IMU reads, flash writes, OSD and GPS work add their real time.
@@ -240,7 +230,7 @@ static void serviceLoadStats(uint32_t t0, uint32_t dt) {
     (void)t0;
 }
 
-// -------------------------------------------------------------- recording
+// Recording
 // Recording = the power-board channels marked "on while recording" (DVR,
 // cameras) + the DJI air unit, which records while we report ARMED to it.
 // Every start / stop and every problem goes out as an event, so the ground
@@ -277,7 +267,7 @@ static void serviceRecording(uint32_t now) {
     else postEvent(EV_INFO, SEV_WARN, 1, "REC WARN: AIR UNIT LOST");
 }
 
-// ---------------------------------------------------------------- sensors
+// Sensors
 static void serviceImu(uint32_t nowUs) {
     if (nowUs - s_lastImuUs < 1000000UL / IMU_RATE_HZ) return;   // 1 kHz, the sensor's output rate
     float dt = (nowUs - s_lastImuUs) * 1e-6f;
@@ -417,7 +407,7 @@ static void serviceSim() {
     }
 }
 
-// =================================================================== setup
+// Setup
 void setup() {
     sys::earlyInit();
 #if PDB_ENABLED
@@ -480,7 +470,7 @@ void setup() {
     sys::watchdogBegin(WATCHDOG_TIMEOUT_MS);   // (re-begin just sets the reload value)
 }
 
-// ==================================================================== loop
+// Loop
 void loop() {
     uint32_t t0 = micros();
     uint32_t now = millis();

@@ -10,6 +10,7 @@
 //
 // Each field remembers when it last changed and which link it came from, so
 // widgets can show age and grey out stale values. Survives tab changes.
+import { track } from './stats.js';
 import { Emitter } from './emitter.js';
 import { fc } from './fc.js';
 import { FLAG } from '../shared/constants.js';
@@ -237,6 +238,7 @@ class GroundHub extends Emitter {
     L.mode = 'serial';
     L.label = port.getInfo?.().usbProductId ? `USB ${port.getInfo().usbVendorId.toString(16)}:${port.getInfo().usbProductId.toString(16)}` : 'Serial';
     this.emit('links');
+    track('ground_connect', kind);
   }
 
   // Simulated radio links: read what the simulated FC actually transmitted.

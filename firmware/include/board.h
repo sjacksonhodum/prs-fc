@@ -5,24 +5,24 @@
 #pragma once
 #include <Arduino.h>
 
-// ---- IMU (MPU6000 / MPU6500 / ICM42688P, autodetected) on SPI2
+// IMU (MPU6000 / MPU6500 / ICM42688P, autodetected) on SPI2
 #define IMU_SPI_MOSI   PB15
 #define IMU_SPI_MISO   PB14
 #define IMU_SPI_SCK    PB13
 #define IMU_CS         PB12
 #define IMU_EXTI       PD0      // not used (polled)
 
-// ---- Barometer DPS310 on I2C1
+// Barometer DPS310 on I2C1
 #define BARO_SDA       PB9
 #define BARO_SCL       PB8
 
-// ---- Blackbox flash W25Q128 (16 MB) on SPI3
+// Blackbox flash W25Q128 (16 MB) on SPI3
 #define FLASH_SPI_MOSI PC12
 #define FLASH_SPI_MISO PC11
 #define FLASH_SPI_SCK  PC10
 #define FLASH_CS       PA15
 
-// ---- UARTs (board pad labels in brackets)
+// UARTs (board pad labels in brackets)
 //  [T1/R1]  USART1 -> ExpressLRS receiver (CRSF)  (or [T3/R3] USART3, see RX_UART)
 //  [T6/R6]  USART6 -> GPS
 //  [T7/R7]  UART7  -> DJI O4 / Vista / Walksnail / HDZero (MSP DisplayPort)
@@ -68,10 +68,10 @@
 #error "RX_UART and OSD_UART must be different ports"
 #endif
 
-// ---- Analog (PCx_C pads are the analog-only ADC3 inputs)
+// Analog (PCx_C pads are the analog-only ADC3 inputs)
 #define VBAT_ADC_PIN   PC3_C
 #define CURR_ADC_PIN   PC2_C
 
-// ---- Outputs
+// Outputs
 #define BEEPER_PIN     PD2      // active HIGH (Betaflight beeper_inversion = ON)
 #define LED_PIN        PC13     // status LED (active LOW)
