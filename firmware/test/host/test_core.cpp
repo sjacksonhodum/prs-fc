@@ -19,6 +19,21 @@
 #include "geo.h"
 #include "dji_osd.h"
 
+// Gaussian noise that is the same on every platform (std::normal_distribution
+// is implementation-defined, so libc++ and libstdc++ gave different flights).
+struct Gauss {
+    float operator()(std::mt19937& r) {
+        if (have) { have = false; return spare; }
+        double u1 = (r() + 1.0) / 4294967297.0, u2 = r() / 4294967296.0;
+        double m = sqrt(-2.0 * log(u1));
+        spare = (float)(m * sin(6.283185307179586 * u2));
+        have = true;
+        return (float)(m * cos(6.283185307179586 * u2));
+    }
+    bool have = false;
+    float spare = 0;
+};
+
 static int g_fail = 0, g_pass = 0;
 #define CHECK(cond, ...)                                                   \
     do {                                                                   \
@@ -172,12 +187,13 @@ struct Scenario {
     float paPerC = 0;                   // true baro temperature sensitivity
     bool tempComp = true;
     float apogeeTol = 0.03f;
+    uint32_t seed = 42;                 // sensor noise
 };
 
 static void runScenario(const Scenario& sc) {
     printf("[flight] %s\n", sc.name);
-    std::mt19937 rng(42);
-    std::normal_distribution<float> nz(0, 1);
+    std::mt19937 rng(sc.seed);
+    Gauss nz;
 
     SimConfig scfg = sc.sim;
     scfg.padDelay += sc.padExtra;
@@ -309,6 +325,12 @@ static void testFlights() {
         a1.name = "nominal @ 1 kHz IMU";
         a1.imuHz = 1000;
         runScenario(a1);
+        for (uint32_t seed : {1u, 2u, 3u, 4u, 5u}) {   // calibration must not depend on lucky noise
+            Scenario a2 = a1;
+            a2.name = "nominal @ 1 kHz IMU, other noise";
+            a2.seed = seed;
+            runScenario(a2);
+        }
     }
 
     Scenario b; b.name = "odd mounting (axis -Y+Z), high thrust";
