@@ -34,7 +34,7 @@ enum : uint16_t {
   FC_INFO = 0x5001, TELEMETRY = 0x5002, STREAM_SET = 0x5003, GPS_SV = 0x5004, STATUS = 0x5005,
   DOWNLINK = 0x5006, CONFIG_GET = 0x5010, CONFIG_SET = 0x5011, CONFIG_SAVE = 0x5012,
   CONFIG_DEFAULTS = 0x5013, COMMAND = 0x5020, EVENT = 0x5021, LOG_LIST = 0x5030, LOG_READ = 0x5031,
-  LOG_ERASE = 0x5032, CLI = 0x5040, REBOOT = 0x5050, OSD_FONT_WRITE = 0x5060, RADIO_PT = 0x5070, SIM = 0x50F0,
+  LOG_ERASE = 0x5032, CLI = 0x5040, REBOOT = 0x5050, OSD_FONT_WRITE = 0x5060, RADIO_PT = 0x5070, RADIO_BRIDGE = 0x5071, SIM = 0x50F0,
 };
 
 constexpr const char* API_VERSION = "1.0";
@@ -620,6 +620,14 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       size_t k = link::passthrough(p, n, buf, sizeof buf);
       return reply(cmd, buf, k);
     }
+    case RADIO_BRIDGE:
+      // USB becomes a plain serial link to the rocket radio (link.h).
+      if (LINK_MODE != LINK_MODE_LORA) return replyText(cmd, "the link UART is not set to the LoRa radio (LINK_MODE)", true);
+      if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
+      reply(cmd, nullptr, 0);
+      Serial.flush();
+      link::bridgeBegin();
+      return;
     case OSD_FONT_WRITE:
       // One character into the analog OSD chip's font memory: u8 code + 54 bytes.
       if (n != 55) return replyText(cmd, "expected 55 bytes (code + 54)", true);

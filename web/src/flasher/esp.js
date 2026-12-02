@@ -100,6 +100,50 @@ export class SerialRadioTransport {
   }
 }
 
+// Fast path: the FC turns its USB into a plain serial link to the radio
+// (firmware with MSP RADIO_BRIDGE), so lines flow with no per-request polling.
+export class FcBridgeTransport {
+  constructor(fc) { this.fc = fc; this.label = 'through the flight computer'; }
+  async open(onBytes) {
+    if (!this.fc.connected || this.fc.sim) throw new Error('Connect the flight computer over USB first');
+    await this.fc.setStream?.(false);
+    try {
+      await this.fc.radioBridge(onBytes);
+      this.onBytes = onBytes;
+    } catch (e) {
+      await this.fc.setStream?.(true);
+      throw e;
+    }
+    this.closed = false;
+  }
+  async write(bytes) {
+    // Idle for 30 s (settings panel left open), the FC went back to normal: re-enter.
+    if (!this.fc.bridged) await this.fc.radioBridge(this.onBytes);
+    return this.fc.writeRaw(bytes);
+  }
+  async close() {
+    if (this.closed !== false) return;
+    this.closed = true;
+    await this.fc.endRadioBridge();
+    await this.fc.setStream?.(true);
+  }
+}
+
+// Bridge if the FC firmware has it, otherwise the older (slow) passthrough.
+export async function openFcRadio(fc, log = () => {}) {
+  let con = new RadioConsole(new FcBridgeTransport(fc));
+  try {
+    await con.open();
+    return con;
+  } catch (e) {
+    if (!/unsupported/i.test(e.message)) throw e;
+    log('This FC firmware has no fast radio bridge: using the slow passthrough. Flash the flight computer with the latest PRS3 first for fast, reliable radio updates.');
+    con = new RadioConsole(new FcRadioTransport(fc));
+    await con.open();
+    return con;
+  }
+}
+
 export class FcRadioTransport {
   constructor(fc) { this.fc = fc; this.label = 'through the flight computer'; this.queue = []; }
   async open(onBytes, onError) {

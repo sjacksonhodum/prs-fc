@@ -22,6 +22,14 @@ uint32_t goodFrames();
 // Writes `in` to the radio, returns the bytes the radio sent since the last call.
 size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap);
 bool passthroughActive();
+// USB bridge (MSP RADIO_BRIDGE): USB bytes go straight to the radio and back,
+// like a USB-serial adapter, until the host sends BRIDGE_END, 30 s pass
+// without USB bytes, or the rocket is in flight. Telemetry and the
+// console / MSP are paused meanwhile.
+constexpr const char* BRIDGE_END = "\n@@PRS-BRIDGE-END@@\n";
+void bridgeBegin();
+bool bridging();
+void bridgePoll();
 // Downlink statistics per frame type ("fast", "status", "gps", ...).
 struct FrameInfo { const char* name; uint32_t count; float rateHz; uint32_t ageMs; const uint8_t* bytes; uint8_t len; };
 int frameKinds();
