@@ -268,7 +268,7 @@ export class RadioConsole {
   async ota(app, progress = () => {}) {
     await this.request(`OTA ${app.length}`, (l) => (/^# OTA READY/.test(l) ? true : null), 8000);
     const MIN = 96, MAX = 696;                 // 696 bytes = 928 base64 chars, the radio's line limit
-    let size = 384, clean = 0, off = 0, misses = 0;
+    let size = 384, clean = 0, off = 0, misses = 0, probes = 0, restarts = 0, maxNow = MAX;
     this.otaStats = { chunks: 0, lost: 0, crc: 0, minSize: size };
     while (off < app.length) {
       const chunk = app.subarray(off, off + size);
@@ -282,19 +282,38 @@ export class RadioConsole {
         off = next;
         misses = 0;
         this.otaStats.chunks++;
-        if (++clean >= 16 && size < MAX) { size = Math.min(MAX, size * 2); clean = 0; }
+        if (++clean >= 16 && size < maxNow) { size = Math.min(maxNow, size * 2); clean = 0; }
         progress(off / app.length);
       } catch (e) {
         const crc = /crc/.test(e.message);
         const lost = /No reply|timeout/i.test(e.message);
         const m = e.message.match(/expected offset (\d+)/);
         if (m) { off = Number(m[1]); continue; }          // the radio is somewhere else: go there
+        if (/not started/.test(e.message) && restarts < 2) {
+          // The radio restarted mid-update (the new image was not kept): start over.
+          restarts++;
+          this.otaStats.restarts = restarts;
+          await this.request(`OTA ${app.length}`, (l) => (/^# OTA READY/.test(l) ? true : null), 8000);
+          off = 0; misses = 0;
+          progress(0);
+          continue;
+        }
         if (!crc && !lost) throw new Error(`${e.message} (at ${Math.round((off / app.length) * 100)}%)`);
         if (crc) this.otaStats.crc++; else this.otaStats.lost++;
         clean = 0;
         size = Math.max(MIN, size >> 1);
         this.otaStats.minSize = Math.min(this.otaStats.minSize, size);
-        if (++misses >= 12) {
+        // A noisy wire: keep lines short (each one is less likely to be hit).
+        const bad = this.otaStats.lost + this.otaStats.crc;
+        if (bad > 8 && bad > this.otaStats.chunks / 20) maxNow = Math.min(maxNow, 192);
+        if (++misses >= 12 && probes < 4) {
+          // Long silence: is the radio still there and still in the update?
+          probes++;
+          let id = null;
+          for (let k = 0; k < 4 && !id; k++) id = await this.request('ID?', (l) => (/PRS-LORA/.test(l) ? l : null), 1200).catch(() => null);
+          if (id) { misses = 0; continue; }           // alive: carry on from here
+        }
+        if (misses >= 12) {
           throw new Error(`No reply from the radio after ${misses} tries (at ${Math.round((off / app.length) * 100)}%, ${off} of ${app.length} bytes; `
             + `${this.otaStats.lost} lines lost, ${this.otaStats.crc} corrupted so far)`);
         }
