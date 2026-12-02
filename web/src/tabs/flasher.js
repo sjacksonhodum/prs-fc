@@ -371,6 +371,19 @@ function mountEsp(root, device, fc, ctx) {
     }
   }
 
+  // The radio did not answer through the FC: work out which direction is broken.
+  async function whyNoAnswer() {
+    let age = null;
+    try { age = (await fc.downlink())?.crsf?.radioAgeMs ?? null; } catch {}
+    if (age == null || age > 2000) {
+      return 'The FC hears nothing from the rocket radio, so its replies never arrive. Telemetry reaching the ground only proves the FC → radio wire. '
+        + 'Check the radio → FC wire: Heltec pin 7 (or the pin labelled TX) to the FC R pad of the link UART, and a shared ground. '
+        + 'If the wire is right, the radio may run old firmware (90b0f6e or earlier): flash it once over its USB-C with the 5V wire off.';
+    }
+    return 'The FC hears the rocket radio, but it does not answer commands. It is running firmware without passthrough (90b0f6e or earlier): '
+      + 'flash it once over its USB-C with the 5V wire off. After that, updates through the FC work.';
+  }
+
   async function flashOverFc(img) {
     let con;
     try {
@@ -380,7 +393,7 @@ function mountEsp(root, device, fc, ctx) {
       L('Opening the radio through the flight computer (telemetry pauses)…');
       await con.open();
       const before = await con.readCfg().catch(() => null);
-      if (!before) throw new Error('The rocket radio does not answer through the FC. Either its firmware predates passthrough (the first LoRa release, 90b0f6e, has none: flash it once over Heltec USB-C with its 5V wire off), or TX/RX are swapped (Heltec 7 → R7, 6 → T7)');
+      if (!before) throw new Error(await whyNoAnswer());
       if (before.role !== 'rocket') throw new Error(`That radio runs the ${before.role} firmware`);
       L(`Radio: ${before.role} firmware ${before.fw}`);
       L(`Sending ${fmt.bytes(app.length)} app image…`);
