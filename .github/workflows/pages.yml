@@ -3,6 +3,7 @@ name: Deploy configurator
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -11,32 +12,57 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini', 'lora/platformio.ini') }}
+      - run: pip install platformio
+
+      - name: Firmware (every board)
+        run: pio run
+        working-directory: firmware
+      - name: Firmware tests
+        run: make -C firmware/test/host
+      - name: LoRa radios
+        run: pio run
+        working-directory: lora
+
       - run: npm ci
+        working-directory: web
       - run: npm test
+        working-directory: web
+      - name: Publish firmware to the flasher
+        run: npm run firmware:release
+        working-directory: web
       - run: npm run build
+        working-directory: web
         env:
           VITE_STATS_URL: ${{ vars.STATS_URL }}
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: web/dist
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

@@ -6,7 +6,7 @@ import { BOARD_TARGETS, DEFAULT_TARGET } from '../shared/constants.js';
 import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
 import { track } from '../core/stats.js';
-import { openBoardRequest } from '../ui/boardrequest.js';
+import { targetPicker } from '../ui/targetpicker.js';
 import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, openFcRadio, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
@@ -39,7 +39,8 @@ export default {
     const chooser = h('div', { class: 'device-pick' });
     const body = h('div');
     const paintChooser = () => fill(chooser, Object.entries(DEVICES).map(([id, d]) => {
-      const b = h('button', { type: 'button', class: ['device-card', opts.device === id && 'active'] }, h('b', d.label), h('span', { class: 'tiny muted' }, d.sub));
+      const sub = id === 'fc' ? BOARD_TARGETS[opts.target]?.label || opts.target.replace(/_/g, ' ') : d.sub;
+      const b = h('button', { type: 'button', class: ['device-card', opts.device === id && 'active'] }, h('b', d.label), h('span', { class: 'tiny muted' }, sub));
       b.onclick = () => {
         opts.device = id;
         paintChooser();
@@ -112,10 +113,12 @@ function progressPanel(title, flashBtn) {
 
 // Flight computer (DFU)
 function mountFc(root, fc) {
+  const detected = fc.connected && !fc.sim && BOARD_TARGETS[fc.info?.board] ? fc.info.board : null;
+  if (detected && !opts.targetPicked) opts.target = detected;
   const usb = DfuDevice.supported();
   if (!usb) root.append(notice('WebUSB is not available in this browser, so only the simulated flasher works here. Use Chrome or Edge on desktop to flash hardware.'));
   const fileInfo = h('div');
-  const t = BOARD_TARGETS[opts.target];
+  const t = BOARD_TARGETS[opts.target] || { label: opts.target.replace(/_/g, ' '), mcu: 'STM32', mcuFlashBytes: 2 * 1024 * 1024 };
 
   const releases = releasePicker(opts.target, async (rel, res) => {
     setImage(rel.url.endsWith('.bin') ? binToImage(await res.arrayBuffer()) : parseHex(await res.text()), `${rel.version}`);
@@ -152,9 +155,17 @@ function mountFc(root, fc) {
     flashBtn.disabled = tooBig || outside;
   }
 
+  const boardField = h('span', { class: 'small muted' }, `${t.label} · ${t.mcu}`);
+  fetch('./firmware/releases.json').then((r) => r.json()).catch(() => []).then((list) => {
+    boardField.replaceWith(targetPicker({
+      value: opts.target, releases: list, detected,
+      onChange: (id) => { opts.target = id; opts.targetPicked = true; delete images.fc; fill(root); mountFc(root, fc); },
+    }));
+  });
+
   const source = panel('Firmware', {},
     h('div', { class: 'fields', style: { marginBottom: '14px' } },
-      field('Board', h('span', { class: 'row' }, `${t.label} · ${t.mcu}`, button('Other board?', { small: true, variant: 'ghost', onClick: openBoardRequest }))),
+      field('Board', boardField),
       field('Release', releases)),
     drop, fileInput, fileInfo);
 

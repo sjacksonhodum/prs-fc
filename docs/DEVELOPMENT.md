@@ -54,20 +54,23 @@ pio run -e heltec_ground -t upload
 
 ## Releasing firmware
 
+Nothing to do by hand: the Pages workflow builds every board env in
+`firmware/platformio.ini` and both radios on each push to `main`, and the web flasher
+offers those builds, versioned by `git describe`. Pull requests get the same build and
+tests as a check, without deploying.
+
+To try the flasher with local builds:
+
 ```sh
 cd firmware && pio run
-cd ../lora && pio run -e heltec_rocket && pio run -e heltec_ground
-cd ../web && npm run firmware:release
+cd ../lora && pio run
+cd ../web && npm run firmware:release && npm run dev
 ```
-
-`firmware:release` copies the three images into `web/public/firmware/` and writes
-`releases.json`, versioned by `git describe`. Commit and push: the web flasher offers them
-after the next deploy.
 
 ## Deploying the configurator
 
-`.github/workflows/pages.yml` tests, builds and publishes `web/` to GitHub Pages on every
-push to `main`. One-time setup: repository **Settings → Pages → Source: GitHub Actions**.
+`.github/workflows/pages.yml` builds the firmware, runs all tests, and publishes `web/` to
+GitHub Pages on every push to `main`. One-time setup: repository **Settings → Pages → Source: GitHub Actions**.
 
 Usage stats are off unless the `STATS_URL` repository variable is set. See
 [stats/README.md](../stats/README.md).

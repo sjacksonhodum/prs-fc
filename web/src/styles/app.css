@@ -923,3 +923,11 @@ tr.row-conflict td { background: rgba(240, 82, 74, 0.05); }
 .ctl-switch[aria-checked='true'] { background: color-mix(in srgb, var(--ok) 35%, transparent); border-color: var(--ok); }
 .ctl-switch[aria-checked='true'] .ctl-knob { transform: translateX(20px); background: var(--ok); }
 .ctl-switch:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.tp { position: relative; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tp-pop { position: absolute; left: 0; top: calc(100% + 6px); width: min(440px, 80vw); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45); z-index: 60; padding: 8px; }
+.tp-list { max-height: 280px; overflow-y: auto; margin-top: 6px; }
+.tp-item { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 7px 8px; border-radius: var(--r-sm); background: none; border: 0; text-align: left; cursor: pointer; color: var(--text-2); }
+.tp-item:hover, .tp-item.active { background: var(--bg-3); color: var(--text); }
+.tp-empty { padding: 14px 8px; }
+.tp-foot { border-top: 1px solid var(--line); margin-top: 6px; padding: 8px 4px 2px; }
