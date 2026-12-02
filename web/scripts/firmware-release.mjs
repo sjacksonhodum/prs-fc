@@ -1,9 +1,10 @@
 // Publish firmware builds to the web flasher's release list.
-//   cd firmware && pio run          (Foxeer H743: .pio/build/foxeer_h743/firmware.bin)
+//   cd firmware && pio run          (every board env: .pio/build/<env>/firmware.bin)
 //   cd lora && pio run              (Heltec V3 radios: .pio/build/heltec_*/firmware-merged.bin)
 //   cd web && npm run firmware:release
 // Copies the images to public/firmware/ and writes public/firmware/releases.json,
-// which the Firmware flasher tab offers as "Release". Commit them to publish.
+// which the Firmware flasher tab offers as "Release". Both are build output
+// (git-ignored): the Pages workflow builds and publishes them on every push.
 // Missing builds are skipped.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -20,8 +21,11 @@ try {
 } catch {}
 const date = new Date().toISOString().slice(0, 10);
 
+// Every flight-controller env in firmware/platformio.ini is a board target:
+// env foxeer_h743 -> target FOXEER_H743 (BOARD_TARGETS in src/shared/constants.js).
+const fcEnvs = [...readFileSync(path.join(root, 'firmware/platformio.ini'), 'utf8').matchAll(/^\[env:([\w-]+)\]/gm)].map((m) => m[1]);
 const BUILDS = [
-  { target: 'FOXEER_H743', name: 'PRS3', src: 'firmware/.pio/build/foxeer_h743/firmware.bin', file: 'prs3-foxeer_h743.bin', dfu: true },
+  ...fcEnvs.map((env) => ({ target: env.toUpperCase(), name: 'PRS3', src: `firmware/.pio/build/${env}/firmware.bin`, file: `prs3-${env}.bin`, dfu: true })),
   { target: 'HELTEC_ROCKET', name: 'LoRa rocket', src: 'lora/.pio/build/heltec_rocket/firmware-merged.bin', file: 'prs-lora-rocket.bin' },
   { target: 'HELTEC_GROUND', name: 'LoRa ground', src: 'lora/.pio/build/heltec_ground/firmware-merged.bin', file: 'prs-lora-ground.bin' },
 ];

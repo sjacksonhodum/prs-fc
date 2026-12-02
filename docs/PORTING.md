@@ -29,7 +29,7 @@ buffer takes 64 bytes per millisecond).
 | File | What to set |
 |---|---|
 | `firmware/boards/<board>.json` | PlatformIO board definition (MCU, flash and RAM size, Arduino variant) |
-| `firmware/platformio.ini` | A new `[env:<board>]` with `-DBOARD_<NAME>` |
+| `firmware/platformio.ini` | A new `[env:<board>]` with `-DBOARD_<NAME>`. The env name, upper-cased, is the board id everywhere: env `matek_h743` → `MATEK_H743` |
 | `firmware/include/boards/<board>.h` | Pin map: IMU, baro, flash and OSD buses, UARTs, ADC, beeper, LED. Board id, label, MCU, bootloader address, settings sector |
 | `firmware/include/boards/<board>_pads.h` | Motor/LED pads the I/O core may use, and every pin it must never touch |
 | `firmware/include/board.h`, `prs_pins.h` | Add the `#elif defined(BOARD_<NAME>)` lines |
@@ -47,7 +47,6 @@ MCU-specific parts to check on a non-H7 board:
 | File | What to set |
 |---|---|
 | `web/src/shared/constants.js` | A `BOARD_TARGETS` entry with the same id as `BOARD_ID`: label, MCU, UARTs, pads, fixed pins |
-| `web/scripts/firmware-release.mjs` | A `BUILDS` entry so the flasher offers the image |
 
 ## Finding the pins
 
@@ -77,6 +76,10 @@ Work through these in order and don't skip ahead:
 9. A real low-risk flight with a backup recovery system.
 
 ## Submitting a port
+
+Once a port is merged, the build workflow compiles it and the web flasher lists it on the
+next deploy: users find it with the board search and flash it like the Foxeer. Every pull
+request is built and tested automatically, so you'll see straight away if it compiles.
 
 Open a pull request with:
 
