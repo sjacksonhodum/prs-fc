@@ -20,6 +20,7 @@ import { openBoardRequest } from './ui/boardrequest.js';
 import { openBugReport } from './ui/bugreport.js';
 import { loadReleases, onReleases, updateFor, wantFlash } from './core/updates.js';
 import { shortVersion } from './shared/version.js';
+import { registerServiceWorker, onPwa, updateReady, applyUpdate } from './ui/pwa.js';
 
 const state = { tab: null, cleanup: null, busy: false, auto: false, userDisconnect: false, connectedAt: 0 };
 
@@ -38,6 +39,10 @@ const updateBtn = button('Update', { small: true, variant: 'primary', icon: 'dow
   navigate('flasher');
 } });
 updateBtn.hidden = true;
+const appUpdateBtn = button('Update app', { small: true, icon: 'refresh', onClick: () => applyUpdate() });
+appUpdateBtn.title = 'A new version of the configurator is ready. Reloads the page.';
+appUpdateBtn.hidden = true;
+onPwa(() => { appUpdateBtn.hidden = !updateReady(); });
 function paintUpdate() {
   const u = fc.connected && !fc.sim && fc.info && updateFor(fc.info.board, fc.info.fw);
   updateBtn.hidden = !u;
@@ -57,7 +62,7 @@ const header = h('header', { class: 'app-header' },
     notificationCenter({ navigate: (id) => navigate(id), tabTitle: titleOf }),
     (themeBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-icon', title: 'Light / dark', 'aria-label': 'Toggle light or dark theme', onclick: () => toggleTheme() })),
     h('span', { class: 'header-sep' }),
-    updateBtn, connInfo, simBtn, connBtn, discBtn));
+    appUpdateBtn, updateBtn, connInfo, simBtn, connBtn, discBtn));
 
 const nav = h('nav', { class: 'side', 'aria-label': 'Tabs' });
 const main = h('main', { class: 'main' });
@@ -414,6 +419,7 @@ startSession({ theme: currentTheme(), autoReconnect: pref('autoReconnect') });
 mount(location.hash.replace('#/', '') || 'preflight');
 autoConnect();
 loadReleases();
+registerServiceWorker();
 if (statsOn() && !pref('statsNoticeSeen')) {
   setTimeout(() => toast('PRS-FC sends anonymous usage stats (no logs or personal data). You can turn this off in Settings.', 'info', 9000), 1500);
   markStatsNoticeSeen();

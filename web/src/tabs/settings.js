@@ -9,6 +9,7 @@ import { shortVersion } from '../shared/version.js';
 import { toast } from '../ui/toast.js';
 import { openBoardRequest, REPO } from '../ui/boardrequest.js';
 import { openBugReport } from '../ui/bugreport.js';
+import { canInstall, install, offlineReady, onPwa, clearOfflineData } from '../ui/pwa.js';
 
 // Changelog items may carry `code` spans.
 function inline(s) {
@@ -32,7 +33,7 @@ export default {
   title: 'Settings',
   icon: 'config',
   offline: true,
-  mount(root) {
+  mount(root, ctx) {
     root.append(pageHeader('Settings', 'Configurator preferences. Saved in this browser only.'));
 
     const appearance = panel('Appearance', {},
@@ -71,10 +72,25 @@ export default {
         field('Something broken?', button('Report a bug', { small: true, icon: 'warn', onClick: openBugReport })),
         field('Supported boards', h('span', { class: 'row' }, 'Foxeer H743', button('Request a board', { small: true, onClick: openBoardRequest })))));
 
+    const offState = h('span', { class: 'small' });
+    const installBtn = button('Install app', { small: true, icon: 'download', onClick: async () => { if (await install()) toast('Installed', 'ok'); } });
+    const paintOffline = () => {
+      text(offState, offlineReady() ? 'Ready: the app, your firmware downloads and viewed map tiles work without internet.' : 'Not yet: open the app online once (hosted site only).');
+      installBtn.hidden = !canInstall();
+    };
+    const offline = panel('Offline use', {},
+      h('div', { class: 'fields' },
+        field('Status', offState),
+        field('Install', h('span', { class: 'row' }, installBtn, h('span', { class: 'tiny muted' }, 'Opens in its own window, works at the field without internet. Chrome: also from the address bar.'))),
+        field('Saved data', button('Clear offline data', { small: true, variant: 'ghost', onClick: async () => { await clearOfflineData(); toast('Offline data cleared', 'ok'); } }),
+          { help: 'Removes the cached app, firmware files and map tiles. Settings and layouts stay.' })),
+      h('p', { class: 'tiny muted' }, 'Map tiles are saved as you look at them. To have the launch site offline, zoom around it once while online.'));
+    paintOffline();
+    ctx.onDestroy(onPwa(paintOffline));
     const news = panel("What's new", { sub: 'Changes in each release' }, whatsNew());
 
     root.append(h('div', { class: 'cols-2' },
-      h('div', { class: 'stack' }, appearance, connection, help),
+      h('div', { class: 'stack' }, appearance, connection, offline, help),
       h('div', { class: 'stack' }, news, stats)));
   },
 };

@@ -24,7 +24,8 @@ export function createMap(container, { zoom = 16, center = [40.88123, -119.12145
   const map = L.map(container, { zoomControl: true, attributionControl: true, preferCanvas: true }).setView(center, zoom);
   let tileErrors = 0;
   const layers = Object.fromEntries(Object.entries(LAYERS).map(([name, o]) => {
-    const t = L.tileLayer(o.url, { maxZoom: o.maxZoom, subdomains: o.subdomains || 'abc', attribution: o.attribution, className: o.className || 'map-tiles' });
+    // crossOrigin: tiles arrive as CORS responses, which the offline cache can store compactly.
+    const t = L.tileLayer(o.url, { maxZoom: o.maxZoom, subdomains: o.subdomains || 'abc', attribution: o.attribution, className: o.className || 'map-tiles', crossOrigin: true });
     t.on('tileerror', () => { if (++tileErrors === 4) container.classList.add('map-offline'); });
     t.on('tileload', () => { tileErrors = 0; container.classList.remove('map-offline'); });
     return [name, t];
