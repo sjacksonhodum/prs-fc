@@ -14,6 +14,9 @@ using std::min;
 using std::max;
 template <class T, class L, class H> T constrain(T v, L lo, H hi) { return v < lo ? (T)lo : v > hi ? (T)hi : v; }
 
+// STM32 pin names used by the board UART table
+enum PinName { PA_2, PA_3, PA_9_ALT1, PA_10_ALT1, PB_10, PB_11, PE_7, PE_8 };
+
 uint32_t millis();
 uint32_t micros();
 inline void delay(uint32_t) {}

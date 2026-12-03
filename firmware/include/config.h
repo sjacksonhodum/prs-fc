@@ -1,51 +1,41 @@
 // PRS-FC user configuration.
 #pragma once
 
-// Radio link
-// What is wired to the link UART (RX_UART):
+// These are the defaults. Most can be changed from the configurator without
+// reflashing (src/settings.h); saved values override what is here.
+
+// Radio link: what is wired to the link UART.
 //   LINK_MODE_LORA    : a Heltec V3 running the PRS LoRa "rocket" firmware
-//                       (lora/ in this repo, flash it from the web flasher).
-//                       Main link: full telemetry down, every command up,
-//                       several kB/s, tens of km line of sight. Default.
-//   LINK_MODE_CRSF    : an ExpressLRS receiver, normal CRSF (benched for now:
-//                       ~150 B/s of telemetry, needs the handset switched on).
-//   LINK_MODE_AIRPORT : ELRS "Airport" transparent serial.
-// All three carry the same frames (lib/RocketCore/src/rocket_proto.h).
-#define LINK_MODE_CRSF     0
-#define LINK_MODE_AIRPORT  1
+//                       (lora/, flash it from the web flasher). Full telemetry
+//                       down, every command up, tens of km line of sight.
+//   LINK_MODE_MAVLINK : MAVLink 2 telemetry and commands, for an ExpressLRS
+//                       receiver in MAVLink mode or any MAVLink radio (SiK,
+//                       RFD900). Ground stations like QGroundControl work too.
 #define LINK_MODE_LORA     2
+#define LINK_MODE_MAVLINK  3
 #define LINK_MODE          LINK_MODE_LORA
 
-// Which FC UART the receiver / Heltec is wired to: 1 = T1/R1, 2 = T2/R2,
-// 3 = T3/R3, 7 = T7/R7 (the DJI plug's data pins).
-// Heltec pin 7 (TX) -> FC R<n>, Heltec pin 6 (RX) -> FC T<n>, 5V, GND.
-#define RX_UART            7
-// Which UART the DJI/Walksnail/HDZero air unit's MSP wires use (must differ
-// from RX_UART). With the receiver on UART7, wire the air unit's TX -> R2, RX -> T2.
-#define OSD_UART           2
+// UART ids are the pad numbers: 1 = T1/R1, 2 = T2/R2, 3 = T3/R3,
+// 7 = T7/R7 (the DJI plug's data pins). Radio TX -> FC R<n>, radio RX -> FC T<n>.
+#define LINK_UART          7
+#define OSD_UART           2        // DJI / Walksnail / HDZero MSP, 0 = none
+#define VTX_UART           0        // SmartAudio VTX control (one wire to T<n>), 0 = none
 
-#define LORA_BAUD          230400   // FC <-> rocket Heltec (lora/src/config.h LINK_BAUD)
-#define CRSF_BAUD          420000   // ELRS default for CRSF
-#define AIRPORT_BAUD       420000   // receiver <-> FC speed in Airport = the RX's "rcvr-uart-baud"
-                                     // (the TX module's airport-uart-baud, 460800, is only its USB side)
+#define LORA_BAUD          230400   // FC <-> rocket Heltec (lora/src/common/board.h LINK_BAUD)
+#define MAVLINK_BAUD       460800   // ELRS MAVLink mode default (set SiK radios to match)
 
-// Telemetry byte budget per second - must stay BELOW what the ELRS link
-// carries, or ELRS drops frames. Measured with the TX16S bridge
-// (ELRS 3.6, EP2 receiver, Ranger):
-//   250 Hz, Telem Ratio 1:2   ->  ~150-170 B/s   (100% delivery up to 150)
-//   Telem Ratio "Std"         ->  ~20 B/s        (far too slow - always set 1:2!)
-// Re-measure after changing ELRS settings: ground/link_test.py, or the FC
-// console command "tlmrate N" to try budgets without reflashing.
-#define TELEMETRY_BYTES_PER_SEC   140
-// LoRa: the rocket Heltec tells the FC how many bytes per second its radio
-// settings can carry (it measures time on air). This is only the starting
-// value until the first report arrives.
+// MAVLink downlink budget. ELRS MAVLink mode carries about 2-6 kB/s depending
+// on packet rate and telemetry ratio; SiK radios at 57600 air rate ~5 kB/s.
+#define TELEMETRY_BYTES_PER_SEC   1500
+// LoRa: the rocket Heltec reports what its radio settings can carry; this is
+// only the starting value until the first report arrives.
 #define LORA_START_BYTES_PER_SEC  400
 
 // Arming = "launch ready": starts recording (the DJI air unit records while
 // the FC is recording, see OSD_ARM_REPORT) and the pad beeps. Launch detection
 // runs whether armed or not, so a launch is always caught and logged.
-// Arm from the web UI (Arm button), the console ("arm"), ELRS, or a switch.
+// Arm from the web UI (Arm button), the console ("arm"), the radio link, or a
+// switch (RC channels come from ExpressLRS in MAVLink mode).
 // 0 = no switch. 5..16 = AUX channel (on above 1700 us).
 #define RC_ARM_CHANNEL     0
 // 1 = arm by itself once calibrated on the pad (every power-up). Off: arming

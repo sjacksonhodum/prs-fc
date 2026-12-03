@@ -2,12 +2,13 @@
 //
 //   '$' 'X' <dir> <flag u8> <cmd u16le> <size u16le> <payload> <crc8 DVB-S2>
 //
-// This firmware keeps its settings in firmware/include/config.h, so the
-// configuration is read-only from the web UI: CONFIG_GET reports what the
-// board really runs, CONFIG_SET/SAVE answer with an error that says so.
+// CONFIG_GET reports what the board really runs. CONFIG_SET / SAVE accept the
+// sections and keys listed in FC_INFO (writableSections / writableKeys, see
+// settings.cpp); other sections are compiled in and answer with an error.
 #include "msp_host.h"
-#include "board.h"
+#include "prs_board.h"
 #include "version.h"
+#include "settings.h"
 #include "config.h"
 #include "state.h"
 #include "system.h"
@@ -39,8 +40,6 @@ enum : uint16_t {
 };
 
 constexpr const char* API_VERSION = "1.0";
-constexpr const char* READ_ONLY =
-    "Settings are compiled into this firmware. Edit firmware/include/config.h and reflash.";
 constexpr size_t TELEMETRY_SIZE = 220;     // web/src/shared/telemetry.js
 constexpr size_t RX_MAX = 6144;            // larger requests are drained and refused
 constexpr uint32_t ACTIVE_MS = 3000;
@@ -192,7 +191,7 @@ void buildTelemetry(uint8_t* out) {
   p.i8(R.link.rssiDbm);
   p.u8(R.link.lq);
   p.i8(R.link.snr);
-  p.u8(R.link.rfMode);
+  p.u8(0);                                               // rf mode (ELRS only)
   for (int i = 0; i < 16; i++) p.u16(R.link.rc[i]);
   // power board channels as rails: RAIL_STATES 0 off, 2 on (web/src/shared/constants.js)
   for (int i = 0; i < 8; i++) p.u8(PDB_ENABLED && i < pdb::N && pdb::get(i + 1) ? 2 : 0);
@@ -223,7 +222,7 @@ void fcInfo(JsonOut& j) {
   char uid[12];
   snprintf(uid, sizeof uid, "%08lX", (unsigned long)sys::uniqueId());
   j.open('{');
-  j.key("name").vstr(CRAFT_NAME);
+  j.key("name").vstr(settings::get().craftName);
   j.key("fw").vstr(PRS_VERSION);
   j.key("api").vstr(API_VERSION);
   j.key("board").vstr(BOARD_ID);
@@ -234,16 +233,9 @@ void fcInfo(JsonOut& j) {
   j.key("sim").vbool(false);
   j.key("firmware").vstr("projectrocketship-3");
   j.key("configWritable").vbool(false);
-  // ...except these sections, which CONFIG_SET / CONFIG_SAVE accept.
-  j.key("writableSections").open('[');
-  if (PDB_ENABLED) j.vstr("power");
-  j.vstr("osd");
-  j.close(']');
-  // Only these keys of each writable section are used (the rest is compiled in).
-  j.key("writableKeys").open('{');
-  if (PDB_ENABLED) j.key("power").open('[').vstr("rails").close(']');
-  j.key("osd").open('[').vstr("mode").vstr("analogSystem").vstr("units").vstr("profiles").vstr("switching").close(']');
-  j.close('}');
+  // ...except these sections and keys, which CONFIG_SET / CONFIG_SAVE accept.
+  settings::writableJson(j);
+  j.key("rebootRequired").vbool(settings::needsReboot());
   j.key("imu").vstr(imu::typeName());
   j.close('}');
 }
@@ -315,22 +307,24 @@ void status(JsonOut& j) {
 void downlink(JsonOut& j) {
   uint32_t now = millis();
   j.open('{');
-  j.key("crsf").open('{');
-  j.key("enabled").vbool(true);
-  j.key("mode").vstr(LINK_MODE == LINK_MODE_LORA ? "lora" : LINK_MODE == LINK_MODE_AIRPORT ? "airport" : "crsf");
-  j.key("radioAgeMs");   // LoRa: last report from the rocket Heltec
+  j.key("link").open('{');
+  j.key("mode").vstr(link::modeName());
+  j.key("pads").vstr(link::pads());
+  j.key("baud").vint(link::baud());
+  j.key("radioAgeMs");   // last report from the radio (LoRa RadioStatus or MAVLink RADIO_STATUS)
   if (R.link.lastRadioMs) j.vint(now - R.link.lastRadioMs); else j.vnull();
-  j.key("slotHz").vnum(link::rate() / 25.0, 1);          // ~25 B per frame on average
   j.key("bytesPerSec").vint(link::rate());
   j.key("linkUp").vbool(linkUp());
   j.key("txFrames").vint(R.link.txFrames);
   j.key("txBytes").vint(R.link.txBytes);
   j.key("rxGoodFrames").vint(link::goodFrames());
+  j.key("rcAgeMs");
+  if (R.link.lastRcMs) j.vint(now - R.link.lastRcMs); else j.vnull();
   j.key("crcErrors").vint(R.link.crcErrors);
   j.key("lastFrameAgeMs");
   if (R.link.lastFrameMs) j.vint(now - R.link.lastFrameMs); else j.vnull();
-  // What actually went out to the receiver, per frame type, with the last
-  // frame's bytes (the Link > Telemetry tab decodes them).
+  // What actually went out, per frame / message type, with the last frame's
+  // bytes (the Link > Telemetry tab decodes them).
   j.key("frames").open('{');
   for (int i = 0; i < link::frameKinds(); i++) {
     link::FrameInfo fi;
@@ -344,9 +338,6 @@ void downlink(JsonOut& j) {
   }
   j.close('}');
   j.close('}');
-  j.key("lora").open('{');
-  j.key("enabled").vbool(LINK_MODE == LINK_MODE_LORA);
-  j.close('}');
   j.close('}');
 }
 
@@ -355,13 +346,14 @@ void downlink(JsonOut& j) {
 void config(JsonOut& j, const char* only) {
   auto want = [&](const char* s) { return !only[0] || !strcmp(only, s); };
   j.open('{');
+  const Settings& cfg = settings::get();
   if (want("board")) {
     j.key("board").open('{');
     j.key("target").vstr(BOARD_ID);
-    j.key("name").vstr(CRAFT_NAME);
+    j.key("name").vstr(cfg.craftName);
     j.key("sensors").open('{');
     const char* imuName = R.imuOk ? imu::typeName() : "MPU6000";   // board default until detected
-    j.key("imu").open('{').key("type").vstr(imuName).key("bus").vstr("SPI2").key("rateHz").vint(500)
+    j.key("imu").open('{').key("type").vstr(imuName).key("bus").vstr("SPI2").key("rateHz").vint(IMU_RATE_HZ)
         .key("accRange").vint(16).key("gyroRange").vint(2000).close('}');
     j.key("baro").open('{').key("type").vstr("DPS310").key("bus").vstr("I2C1").key("rateHz").vint(64).close('}');
     j.key("flash").open('{').key("type").vstr("W25Q128").key("bus").vstr("SPI3").close('}');
@@ -370,41 +362,47 @@ void config(JsonOut& j, const char* only) {
   }
   if (want("ports")) {
     j.key("ports").open('{').key("uarts").open('[');
-    const uint8_t ids[] = {1, 2, 3, 6, 7};
-    for (uint8_t id : ids) {
+    for (const auto& u : BOARD_UARTS) {
       const char* fn = "none";
       uint32_t baud = 115200;
-      if (id == RX_UART && LINK_MODE == LINK_MODE_LORA) { fn = "lora"; baud = LORA_BAUD; }
-      else if (id == RX_UART) { fn = "serialrx"; baud = LINK_MODE == LINK_MODE_AIRPORT ? AIRPORT_BAUD : CRSF_BAUD; }
-      else if (id == OSD_UART) { fn = "displayport"; baud = OSD_BAUD; }
-      else if (id == 6) { fn = "gps"; baud = GPS_BAUD; }
-      j.open('{').key("id").vint(id).key("function").vstr(fn).key("baud").vint(baud).close('}');
+      if (u.id == cfg.linkUart) { fn = cfg.linkMode == LINK_MODE_MAVLINK ? "mavlink" : "lora"; baud = cfg.linkMode == LINK_MODE_MAVLINK ? MAVLINK_BAUD : LORA_BAUD; }
+      else if (u.id == cfg.osdUart) { fn = "displayport"; baud = OSD_BAUD; }
+      else if (u.id == cfg.vtxUart) { fn = "vtx_smartaudio"; baud = 4800; }
+      j.open('{').key("id").vint(u.id).key("function").vstr(fn).key("baud").vint(baud).key("pads").vstr(u.pads).close('}');
     }
+    j.open('{').key("id").vint(6).key("function").vstr("gps").key("baud").vint(cfg.gpsBaud).key("fixed").vbool(true).close('}');
     j.close(']').close('}');
   }
   if (want("receiver")) {
     j.key("receiver").open('{');
-    j.key("protocol").vstr(LINK_MODE == LINK_MODE_LORA ? "lora" : LINK_MODE == LINK_MODE_AIRPORT ? "airport" : "crsf");
-    j.key("uart").vint(RX_UART);
-    j.key("pads").vstr(CRSF_PAD_NAMES);
+    j.key("protocol").vstr(cfg.linkMode == LINK_MODE_MAVLINK ? "mavlink" : "lora");
+    j.key("uart").vint(cfg.linkUart);
+    const BoardUart* lu = boardUart(cfg.linkUart);
+    j.key("pads").vstr(lu ? lu->pads : "");
     j.key("failsafeMs").vint(1500);
-    j.key("arm").open('{').key("channel").vint(RC_ARM_CHANNEL).key("min").vint(1700).key("max").vint(2100).close('}');
-    j.key("findMeChannel").vint(RC_FINDME_CHANNEL);
+    j.key("arm").open('{').key("channel").vint(cfg.armChannel).key("min").vint(1700).key("max").vint(2100).close('}');
+    j.key("findMeChannel").vint(cfg.findMeChannel);
     j.close('}');
   }
   if (want("flight")) {
     j.key("flight").open('{');
-    j.key("launchAccelG").vnum(LAUNCH_ACCEL_G, 1);
-    j.key("autoArm").vbool(AUTO_ARM && RC_ARM_CHANNEL == 0);
-    j.key("apogeeLockoutMs").vint(APOGEE_LOCKOUT_MS);
+    j.key("launchAccelG").vnum(cfg.launchAccelG, 2);
+    j.key("launchHoldMs").vint(cfg.launchHoldMs);
+    j.key("launchAltM").vnum(cfg.launchAltM, 1);
+    j.key("burnoutAccelG").vnum(cfg.burnoutAccelG, 2);
+    j.key("apogeeLockoutMs").vint(cfg.apogeeLockoutMs);
+    j.key("landedVelMs").vnum(cfg.landedVelMs, 1);
+    j.key("landedHoldS").vint(cfg.landedHoldS);
+    j.key("autoArm").vbool(cfg.autoArm);
     j.key("disarmInFlight").vbool(false);
     j.close('}');
   }
   if (want("power")) {
     j.key("power").open('{');
-    j.key("cells").vint(BATTERY_CELLS ? BATTERY_CELLS : R.power.cells);
-    j.key("vbatScale").vint((long)(VBAT_SCALE * 10));
-    j.key("warnCell").vnum(CELL_LOW_V, 2);
+    j.key("cells").vint(cfg.cells);
+    j.key("detectedCells").vint(R.power.cells);
+    j.key("vbatScale").vint(cfg.vbatScale10);
+    j.key("warnCell").vnum(cfg.cellLowV, 2);
     j.key("currentSensor").vbool(!PDB_ENABLED);
     if (PDB_ENABLED) {
       j.key("pdb").vbool(true);       // the configurator shows the power board's five fixed channels
@@ -419,21 +417,22 @@ void config(JsonOut& j, const char* only) {
     j.close(']').close('}');
   }
   if (want("gps")) {
-    j.key("gps").open('{').key("baud").vint(GPS_BAUD).key("rateHz").vint(GPS_RATE_HZ)
-        .key("ublox").vbool(GPS_CONFIGURE_UBLOX).close('}');
+    j.key("gps").open('{').key("baud").vint(cfg.gpsBaud).key("rateHz").vint(cfg.gpsRateHz)
+        .key("autoConfig").vbool(cfg.gpsUblox).close('}');
   }
   if (want("blackbox")) {
     // What this firmware actually does (config.h), in the configurator's terms
     j.key("blackbox").open('{').key("enabled").vbool(true).key("device").vstr("flash")
         .key("startOn").vstr("launch").key("stopOn").vstr("landed").key("stopDelayS").vint(0)
-        .key("rateFlightHz").vint(LOG_RATE_FLIGHT_HZ).key("rateDescentHz").vint(LOG_RATE_FLIGHT_HZ).key("ratePadHz").vint(LOG_RATE_PAD_HZ)
-        .key("preTriggerMs").vint(LOG_PRETRIGGER_MS).key("preTriggerS").vint(LOG_PRETRIGGER_MS / 1000).key("whenFull").vstr("stop").close('}');
+        .key("rateFlightHz").vint(cfg.logRateFlightHz).key("rateDescentHz").vint(cfg.logRateFlightHz).key("ratePadHz").vint(cfg.logRatePadHz)
+        .key("preTriggerMs").vint(cfg.logPreMs).key("preTriggerS").vnum(cfg.logPreMs / 1000.0, 1).key("maxPreTriggerMs").vint(LOG_PRETRIGGER_MS)
+        .key("whenFull").vstr("stop").close('}');
   }
   if (want("telemetry")) {
-    j.key("telemetry").open('{').key("crsf").open('{').key("enabled").vbool(LINK_MODE != LINK_MODE_LORA)
-        .key("bytesPerSec").vint(link::rate()).close('}')
-        .key("lora").open('{').key("enabled").vbool(LINK_MODE == LINK_MODE_LORA)
-        .key("bytesPerSec").vint(link::rate()).close('}').close('}');
+    j.key("telemetry").open('{')
+        .key("mavlink").open('{').key("enabled").vbool(cfg.linkMode == LINK_MODE_MAVLINK).key("bytesPerSec").vint(cfg.telemetryBps).close('}')
+        .key("lora").open('{').key("enabled").vbool(cfg.linkMode == LINK_MODE_LORA)
+        .key("bytesPerSec").vint(link::mode() == LINK_MODE_LORA ? link::rate() : 0).close('}').close('}');
   }
   if (want("osd")) {
     uint8_t sys = osd::analogSystem();
@@ -441,6 +440,7 @@ void config(JsonOut& j, const char* only) {
         .key("analogSystem").vstr(sys == 2 ? "NTSC" : sys == 1 ? "PAL" : "auto")
         .key("analogChip").vbool(osd::analogPresent()).key("digitalSystem").vstr("dji")
         .key("units").vstr(osd::metric() ? "metric" : "imperial");
+    j.key("canvas").open('{').key("cols").vint(cfg.osdCols).key("rows").vint(cfg.osdRows).key("djiHd").vbool(cfg.osdDjiHd).close('}');
     osd_screens::configJson(j);
     j.close('}');
   }
@@ -548,28 +548,37 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
     case DOWNLINK: downlink(j); return replyJson(cmd, j);
     case CONFIG_GET: config(j, (const char*)s_rx); return replyJson(cmd, j);
     case CONFIG_SET: {
-      // Only the power board channels are editable here (names, power-up, recording).
       char section[16] = "";
       jsonStr((const char*)s_rx, "section", section, sizeof section);
       const char* data = jsonFind((const char*)s_rx, "data");
       if (!data) return replyText(cmd, "missing data", true);
+      if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
+      char err[80] = "";
+      bool ok = true;
       if (!strcmp(section, "osd")) {
         osd::applyJson(data);
-        j.open('{').key("ok").vbool(true).close('}');
-        return replyJson(cmd, j);
+        ok = !jsonFind(data, "canvas") || settings::applyJson("osd", data, err, sizeof err);
+      } else if (!strcmp(section, "power")) {
+        if (PDB_ENABLED && jsonFind(data, "rails") && !pdb::applyRailsJson(data, err, sizeof err)) ok = false;
+        else ok = settings::applyJson("power", data, err, sizeof err);
+      } else {
+        ok = settings::applyJson(section, data, err, sizeof err);
       }
-      if (!PDB_ENABLED || strcmp(section, "power")) return replyText(cmd, READ_ONLY, true);
-      char err[64] = "";
-      if (!pdb::applyRailsJson(data, err, sizeof err)) return replyText(cmd, err[0] ? err : "bad power section", true);
-      j.open('{').key("ok").vbool(true).close('}');
+      if (!ok) return replyText(cmd, err[0] ? err : "bad value", true);
+      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
       return replyJson(cmd, j);
     }
     case CONFIG_SAVE:
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
-      if ((PDB_ENABLED && !pdb::save()) || !osd::save()) return replyText(cmd, "saving to the FC's flash failed", true);
-      j.open('{').key("ok").vbool(true).close('}');
+      if ((PDB_ENABLED && !pdb::save()) || !osd::save() || !settings::save()) return replyText(cmd, "saving to the FC's flash failed", true);
+      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
       return replyJson(cmd, j);
-    case CONFIG_DEFAULTS: return replyText(cmd, READ_ONLY, true);
+    case CONFIG_DEFAULTS:
+      if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
+      settings::restoreDefaults();
+      if (!settings::save()) return replyText(cmd, "saving to the FC's flash failed", true);
+      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
+      return replyJson(cmd, j);
     case COMMAND: return command((const char*)s_rx);
     case LOG_LIST: logList(j); return replyJson(cmd, j);
     case LOG_READ: {
@@ -612,7 +621,7 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
     }
     case RADIO_PT: {
       // Bytes to the rocket LoRa radio; reply = what it sent back.
-      if (LINK_MODE != LINK_MODE_LORA) return replyText(cmd, "the link UART is not set to the LoRa radio (LINK_MODE)", true);
+      if (link::mode() != LINK_MODE_LORA) return replyText(cmd, "the radio link is not set to the LoRa radio (Ports / Receiver)", true);
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
       static uint8_t buf[1024];
       size_t k = link::passthrough(p, n, buf, sizeof buf);
@@ -620,7 +629,7 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
     }
     case RADIO_BRIDGE:
       // USB becomes a plain serial link to the rocket radio (link.h).
-      if (LINK_MODE != LINK_MODE_LORA) return replyText(cmd, "the link UART is not set to the LoRa radio (LINK_MODE)", true);
+      if (link::mode() != LINK_MODE_LORA) return replyText(cmd, "the radio link is not set to the LoRa radio (Ports / Receiver)", true);
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
       reply(cmd, nullptr, 0);
       Serial.flush();

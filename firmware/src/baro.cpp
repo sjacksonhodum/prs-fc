@@ -1,5 +1,5 @@
 #include "baro.h"
-#include "board.h"
+#include "prs_board.h"
 #include <Wire.h>
 
 static TwoWire wire(BARO_SDA, BARO_SCL);

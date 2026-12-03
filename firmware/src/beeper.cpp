@@ -1,5 +1,5 @@
 #include "beeper.h"
-#include "board.h"
+#include "prs_board.h"
 #include "state.h"
 
 using proto::FlightState;

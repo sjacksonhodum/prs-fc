@@ -45,6 +45,24 @@ inline bool jsonNum(const char* js, const char* key, long& out) {
   return true;
 }
 
+inline bool jsonFloat(const char* js, const char* key, float& out) {
+  const char* v = jsonFind(js, key);
+  if (!v) return false;
+  if (*v == '"') v++;
+  if (!(*v == '-' || *v == '.' || (*v >= '0' && *v <= '9'))) return false;
+  out = strtof(v, nullptr);
+  return true;
+}
+
+inline bool jsonBool(const char* js, const char* key, bool& out) {
+  const char* v = jsonFind(js, key);
+  if (!v) return false;
+  if (!strncmp(v, "true", 4)) out = true;
+  else if (!strncmp(v, "false", 5)) out = false;
+  else return false;
+  return true;
+}
+
 // Bounded JSON/text writer. Truncates rather than overflowing.
 class JsonOut {
  public:

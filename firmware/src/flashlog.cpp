@@ -1,5 +1,5 @@
 #include "flashlog.h"
-#include "board.h"
+#include "prs_board.h"
 #include "system.h"
 #include <SPI.h>
 

@@ -1,6 +1,6 @@
 #include "settings_store.h"
 #include "system.h"
-#include "board.h"
+#include "prs_board.h"
 #include <Arduino.h>
 #include <string.h>
 

@@ -30,20 +30,16 @@ struct PowerState {
 };
 
 struct LinkState {
-    uint32_t lastFrameMs = 0;    // any valid CRSF frame from RX / ground
+    uint32_t lastFrameMs = 0;    // any valid frame from the radio / ground
     uint32_t lastStatsMs = 0;
     uint8_t lq = 0;
     int8_t rssiDbm = 0;
     int8_t snr = 0;
-    uint8_t downLq = 0;          // telemetry (receiver -> TX) link quality %
-    int8_t downRssiDbm = 0;
-    int8_t downSnr = 0;
-    uint8_t rfMode = 0;          // ELRS packet-rate index
-    uint8_t txPower = 0;         // ELRS uplink power index
+    int8_t downRssiDbm = 0;      // MAVLink radios: the ground side's RSSI
     uint16_t rc[16] = {0};
     uint32_t lastRcMs = 0;
     uint32_t lastCmdMs = 0;
-    uint32_t lastRadioMs = 0;    // LoRa mode: last status report from the rocket Heltec
+    uint32_t lastRadioMs = 0;    // last status report from the radio (LoRa RadioStatus / MAVLink RADIO_STATUS)
     uint32_t txBytes = 0, txFrames = 0;
     uint32_t crcErrors = 0;
 };
