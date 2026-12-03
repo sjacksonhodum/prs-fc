@@ -10,7 +10,7 @@ function uartsFor(target) {
   const t = BOARD_TARGETS[boardTarget(target)];
   return t.uarts.map((id) => {
     const fn = t.uartDefaults?.[id] ?? (id === 1 ? 'msp' : 'none');
-    const baud = { serialrx: 420000, gps: 115200, vtx_smartaudio: 4800, vtx_tramp: 9600, mavlink: 57600 }[fn] ?? 115200;
+    const baud = { gps: 115200, vtx_smartaudio: 4800, vtx_tramp: 9600, mavlink: 460800, lora: 230400 }[fn] ?? 115200;
     return { id, function: fn, baud };
   });
 }
@@ -27,6 +27,7 @@ export function mergeConfig(stored, target) {
   }
   const base = makeDefaults(stored?.board?.target || target);
   if (!stored) return base;
+  stored = migrate(stored);
   const merge = (a, b) => {
     if (Array.isArray(a) || Array.isArray(b)) return b !== undefined ? b : a;
     if (a && typeof a === 'object' && b && typeof b === 'object') {
@@ -37,6 +38,15 @@ export function mergeConfig(stored, target) {
     return b !== undefined ? b : a;
   };
   return merge(base, stored);
+}
+
+// Configs saved before the ELRS/CRSF link was replaced by MAVLink.
+function migrate(c) {
+  c = structuredClone(c);
+  for (const u of c.ports?.uarts || []) if (u.function === 'serialrx') u.function = 'mavlink';
+  if (c.receiver && ['crsf', 'sbus', 'ghst', 'airport'].includes(c.receiver.protocol)) c.receiver.protocol = 'mavlink';
+  if (c.telemetry?.crsf) delete c.telemetry.crsf;
+  return c;
 }
 
 export function makeDefaults(target = DEFAULT_TARGET) {
@@ -102,7 +112,8 @@ export function makeDefaults(target = DEFAULT_TARGET) {
     },
     ports: { uarts: uartsFor(target) },
     receiver: {
-      protocol: 'crsf',
+      protocol: 'lora',
+      findMeChannel: 0,
       channelMap: 'AETR',
       failsafeMs: 1000,
       // Arming stays a dedicated switch (safety). Every other switch is a program.
@@ -148,6 +159,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
     osd,
     gps: {
       protocol: 'ubx',
+      baud: 115200,
       autoConfig: true,
       rateHz: 10,
       dynamicModel: 'airborne4g',
@@ -205,7 +217,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       })),
     },
     telemetry: {
-      crsf: { enabled: true, ratio: 8, frames: { gps: true, battery: true, baro: true, vario: false, attitude: true, flightmode: true } },
+      mavlink: { enabled: false, bytesPerSec: 1500 },
       lora: {
         enabled: false, freqMHz: 915, sf: 8, bwKHz: 500, cr: 5, powerDbm: 22,
         rateHz: 1, landedRateHz: 0.2, callsign: '', key: 0,

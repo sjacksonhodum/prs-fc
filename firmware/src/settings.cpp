@@ -226,7 +226,9 @@ bool applyJson(const char* section, const char* data, char* err, size_t errLen) 
     num16(data, "rateFlightHz", s.logRateFlightHz);
     num16(data, "ratePadHz", s.logRatePadHz);
     long ms;
+    float sec;
     if (jsonNum(data, "preTriggerMs", ms)) s.logPreMs = (uint16_t)constrain(ms, 0, 65535);
+    else if (jsonFloat(data, "preTriggerS", sec)) s.logPreMs = (uint16_t)constrain(lroundf(sec * 1000), 0, 65535);
   } else if (!strcmp(section, "telemetry")) {
     if (const char* m = jsonFind(data, "mavlink")) num16(m, "bytesPerSec", s.telemetryBps);
   } else if (!strcmp(section, "osd")) {
@@ -277,7 +279,7 @@ void writableJson(JsonOut& j) {
       .vstr("apogeeLockoutMs").vstr("landedVelMs").vstr("landedHoldS").vstr("autoArm").close(']');
   j.key("power").open('[').vstr("cells").vstr("warnCell").vstr("vbatScale").vstr("rails").close(']');
   j.key("gps").open('[').vstr("baud").vstr("rateHz").vstr("autoConfig").close(']');
-  j.key("blackbox").open('[').vstr("rateFlightHz").vstr("ratePadHz").vstr("preTriggerMs").close(']');
+  j.key("blackbox").open('[').vstr("rateFlightHz").vstr("ratePadHz").vstr("preTriggerS").close(']');
   j.key("telemetry").open('[').vstr("mavlink").close(']');
   j.key("osd").open('[').vstr("mode").vstr("analogSystem").vstr("units").vstr("profiles").vstr("switching").vstr("canvas").close(']');
   j.key("vtx").open('[').vstr("enabled").vstr("band").vstr("channel").vstr("power").vstr("pitOnBoot").vstr("table").close(']');

@@ -939,3 +939,4 @@ tr.row-conflict td { background: rgba(240, 82, 74, 0.05); }
 .changelog ul { margin: 0; padding-left: 18px; }
 .changelog li { margin: 2px 0; color: var(--text-2); }
 .changelog code { font-size: 12px; }
+.seg-disabled { opacity: 0.55; }

@@ -163,8 +163,8 @@ await check('Arming refused or allowed with a reason', async () => {
 
 await check('Downlink report', async () => {
   const d = await fc.downlink();
-  assert(d.crsf && d.lora, 'missing crsf / lora');
-  return `${Object.keys(d.crsf.frames).length} CRSF frame types seen`;
+  assert(d.link && ['lora', 'mavlink'].includes(d.link.mode), 'missing link report');
+  return `${d.link.mode}: ${Object.keys(d.link.frames).length} frame types seen`;
 });
 
 await check('CLI: version, diff', async () => {

@@ -55,7 +55,7 @@ test('radio presets: faster ones carry more data, slower ones reach further', ()
 });
 
 test('every ground-station command has a radio command for the Foxeer firmware except sim-only ones', () => {
-  const missing = GS_COMMANDS.filter((c) => !c.elrs).map((c) => c.key);
+  const missing = GS_COMMANDS.filter((c) => !c.radio).map((c) => c.key);
   assert.deepEqual(missing, ['vtx_pit', 'vtx_run', 'idle', 'wake', 'osd', 'leds_strobe']);
   // record start = proto::CMD_RECORD (10), arg 1
   const f = buildCommandFrame({ cmd: 10, arg: 1, seq: 5 });

@@ -4,14 +4,8 @@
 //   "50 0F 7F ..."               bare hex (v2 ground station format)
 //   "PRS -87 9.5 50 0F 7F ..."   hex with RSSI (dBm) and SNR (dB)
 //   "# anything"                 comment / log line
-// Uplink: write "TX:<hex>\n".
-//
-// ELRS: raw CRSF frames over the radio's USB serial, either from EdgeTX
-// "Telemetry Mirror" or from the bridge script
-// (radio/SCRIPTS/FUNCTIONS/rktlnk.lua, USB-VCP = LUA), which also passes our
-// command frames back up to the rocket.
+// Uplink: write "TX:<hex>\n". MAVLink radios are parsed in mavlink.js.
 import { decodeLora } from './lora.js';
-import { decodeCrsf } from './crsf.js';
 import { CRSF_CUSTOM, decodeCustom, customToFields } from './prs3.js';
 import { crc8 } from './msp.js';
 
@@ -53,40 +47,17 @@ export function loraToFields(bytes) {
   return out;
 }
 
-// CRSF sensor frame -> fields. Custom 0x80 frames from the Foxeer firmware
-// (fast / status / event) are decoded too; an event comes back as { event }.
+// CRSF-framed custom frame from the Foxeer firmware (fast / status / event),
+// as carried by the PRS LoRa radios -> fields; an event comes back as { event }.
 export function crsfToFields(frame) {
-  if (frame[2] === CRSF_CUSTOM) {
-    const len = frame[1];
-    let c = 0;
-    for (let i = 2; i < len + 1; i++) c = crc8(c, frame[i]);
-    if (c !== frame[len + 1]) return null;
-    const m = decodeCustom(frame.subarray(3, len + 1));
-    if (m?.type === 'event') return { event: m };
-    return customToFields(m);
-  }
-  const d = decodeCrsf(frame);
-  if (!d.kind || !d.crcOk) return null;
-  const v = Object.fromEntries(d.sensors.map(([k, val]) => [k, val]));
-  const out = {};
-  if (v.Alt != null) out.alt = Number(v.Alt);
-  if (v.VSpd != null) out.vspeed = Number(v.VSpd);
-  if (v.GPS) { const [la, lo] = v.GPS.split(',').map(Number); out.lat = la; out.lon = lo; out.fix = 3; }
-  if (v.Sats != null) out.sats = Number(v.Sats);
-  if (v.GSpd != null) out.gspeed = Number(v.GSpd) / 3.6;
-  if (v.RxBt != null) out.vbat = Number(v.RxBt);
-  if (v.Curr != null) out.current = Number(v.Curr);
-  if (v.Capa != null) out.mah = Number(v.Capa);
-  if (v.FM) {
-    // Configurator sims send "PHASE" / "PHASE*" (disarmed); the Foxeer firmware
-    // sends its own state names, with "*SIM" during a bench simulation.
-    const name = v.FM.replace('*SIM', '').replace('*', '');
-    const FOXEER = { BOOT: 0, CALIB: 0, DESCENT: 5 };
-    const idx = name in FOXEER ? FOXEER[name] : ['SAFE', 'PAD', 'BOOST', 'COAST', 'APOGEE', 'DROGUE', 'MAIN', 'LANDED'].indexOf(name);
-    if (idx >= 0) out.phase = idx;
-    if (!v.FM.includes('*SIM')) out.armed = !v.FM.endsWith('*');
-  }
-  return out;
+  if (frame[2] !== CRSF_CUSTOM) return null;
+  const len = frame[1];
+  let c = 0;
+  for (let i = 2; i < len + 1; i++) c = crc8(c, frame[i]);
+  if (c !== frame[len + 1]) return null;
+  const m = decodeCustom(frame.subarray(3, len + 1));
+  if (m?.type === 'event') return { event: m };
+  return customToFields(m);
 }
 
 // Byte-stream parser for CRSF (addresses 0xC8 FC, 0xEA radio, 0xEE TX module).

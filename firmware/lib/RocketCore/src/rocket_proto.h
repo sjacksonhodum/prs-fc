@@ -1,15 +1,9 @@
-// PRS radio telemetry protocol.
+// PRS LoRa link protocol: what the FC and the rocket Heltec exchange on the
+// link UART (the MAVLink link uses mav_link.cpp instead).
 //
-// Carried inside CRSF frames of type 0x80 (which ExpressLRS forwards from the
-// flight controller to the handset/TX module). The first payload byte is our
-// sub-type. All multi-byte fields are LITTLE-endian.
-//
-// Mirrored in web/src/shared/prs3.js and tools/ground/rocket_protocol.py.
-//
-// Ground -> rocket commands travel inside a CRSF MSP_WRITE (0x7C) extended
-// frame so that ExpressLRS will pass them up-link (it relays MSP frames from
-// the handset to the flight controller). In ELRS "Airport" mode the same
-// bytes simply go straight through.
+// Telemetry goes in CRSF-framed packets of type 0x80; the first payload byte
+// is the sub-type. Commands come back in a CRSF MSP_WRITE (0x7C) frame.
+// All multi-byte fields are little-endian. Mirrored in web/src/shared/prs3.js.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>

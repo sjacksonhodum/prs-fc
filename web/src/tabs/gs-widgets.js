@@ -1,5 +1,5 @@
 // Ground-station widgets. Each one renders into a body element and listens to
-// the ground hub (gs), so it works from USB, LoRa or ELRS alike.
+// the ground hub (gs), so it works from USB, LoRa or MAVLink alike.
 import { track } from '../core/stats.js';
 import { h, text, fill, fmt, download } from '../ui/dom.js';
 import { metric, button, select, toggle, bar } from '../ui/components.js';
@@ -10,9 +10,10 @@ import { createAttitudeView } from '../ui/attitude3d.js';
 import { eventLog } from '../ui/page.js';
 import { PHASES, PHASE_LABEL, FLAG } from '../shared/constants.js';
 import { GS_COMMANDS } from '../shared/lora.js';
+import { mavCommand } from '../shared/mavrocket.js';
 import { haversine, tiltDeg } from '../shared/osd.js';
 
-const SRC = { usb: 'USB', lora: 'LoRa', elrs: 'ELRS' };
+const SRC = { usb: 'USB', lora: 'LoRa', mavlink: 'MAVLink' };
 const PDB_KEY = 'prs.pdbRails';
 
 // Direction the nose leans, 0 = north, 90 = east (body Z = nose, world ENU).
@@ -178,17 +179,19 @@ export const WIDGETS = {
             h('div', { class: 'row', style: { gap: '4px' } }, actions));
         };
         const L = gs.links.lora;
-        const E = gs.links.elrs;
+        const E = gs.links.mavlink;
+        const baudSel = h('select', { class: 'input select', style: { width: 'auto', padding: '2px 6px' }, title: 'Baud rate: ELRS MAVLink mode 460800, SiK radios 57600' },
+          [460800, 115200, 57600].map((b) => h('option', { value: b }, String(b))));
         fill(body,
           row('usb', 'USB', fc.connected ? `${fc.sim ? 'Simulator' : fc.transport?.label} · full telemetry` : 'Not connected', []),
           row('lora', 'LoRa radio', L.mode ? `${L.label} · ${gs.rate('lora').toFixed(1)} Hz · ${L.rssi != null ? `${L.rssi} dBm / ${L.snr} dB` : 'no RSSI'}${L.stat?.loss != null ? ` · ${L.stat.loss}% loss` : ''} · ${ageText(L.lastAt ? performance.now() - L.lastAt : Infinity)}${L.errors ? ` · ${L.errors} bad` : ''}` : 'PRS ground radio (Heltec V3): telemetry + commands',
             L.mode ? [button('Disconnect', { small: true, variant: 'ghost', onClick: () => gs.disconnect('lora') })]
               : [button('Connect', { small: true, onClick: () => gs.connectSerial('lora').catch((e) => e.name !== 'NotFoundError' && toast(e.message, 'error')) }),
                 fc.sim && button('Simulate', { small: true, variant: 'ghost', onClick: () => simLora(api) })]),
-          row('elrs', 'ELRS (radio USB)', E.mode ? `${E.label} · ${gs.rate('elrs').toFixed(1)} frames/s · ${ageText(E.lastAt ? performance.now() - E.lastAt : Infinity)}${E.log.length ? ` · ${E.log[E.log.length - 1]}` : ''}` : 'rktlnk.lua bridge (two-way) or EdgeTX Telemetry Mirror',
-            E.mode ? [button('Disconnect', { small: true, variant: 'ghost', onClick: () => gs.disconnect('elrs') })]
-              : [button('Connect', { small: true, onClick: () => gs.connectSerial('elrs', 115200).catch((e) => e.name !== 'NotFoundError' && toast(e.message, 'error')) }),
-                fc.sim && button('Simulate', { small: true, variant: 'ghost', onClick: () => { try { gs.startSim('elrs'); } catch (e) { toast(e.message, 'error'); } } })]),
+          row('mavlink', 'MAVLink radio', E.mode ? `${E.label} · ${gs.rate('mavlink').toFixed(1)} msg/s${E.radio ? ` · ${E.radio.rssi} dBm` : ''} · ${ageText(E.lastAt ? performance.now() - E.lastAt : Infinity)}${E.log.length ? ` · ${E.log[E.log.length - 1]}` : ''}` : 'ExpressLRS in MAVLink mode, SiK / RFD900, or a serial adapter',
+            E.mode ? [button('Disconnect', { small: true, variant: 'ghost', onClick: () => gs.disconnect('mavlink') })]
+              : [baudSel, button('Connect', { small: true, onClick: () => gs.connectSerial('mavlink', Number(baudSel.value)).catch((e) => e.name !== 'NotFoundError' && toast(e.message, 'error')) }),
+                fc.sim && button('Simulate', { small: true, variant: 'ghost', onClick: () => { try { gs.startSim('mavlink'); } catch (e) { toast(e.message, 'error'); } } })]),
           L.log.length > 0 && h('div', { class: 'tiny muted mono gs-log' }, `receiver: ${L.log[L.log.length - 1]}`));
       };
       paint();
@@ -302,7 +305,7 @@ export const WIDGETS = {
         recPill.className = ['ctl-pill', 'ctl-rec', s.recording ? 'on' : 'off'].join(' ');
         const secs = recSince ? Math.floor((Date.now() - recSince) / 1000) : 0;
         text(recPill, s.recording ? `● REC ${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}` : 'Not recording');
-        const name = { usb: 'USB (instant)', lora: gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa: the rocket confirms each command', elrs: 'ELRS radio bridge' }[u];
+        const name = { usb: 'USB (instant)', lora: gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa: the rocket confirms each command', mavlink: 'MAVLink: the rocket confirms each command' }[u];
         viaEl.className = ['ctl-via', !u && 'warn'].filter(Boolean).join(' ');
         text(viaEl, u ? `Commands go over ${name}` : 'No link to send commands. Connect the FC by USB or the LoRa ground radio (Links widget).');
 
@@ -377,13 +380,13 @@ export const WIDGETS = {
       el.append(h('div', { class: 'row-between', style: { marginBottom: '8px' } }, via, armRow), grid, logEl);
       const paint = () => {
         const u = api.gs.uplink();
-        const name = { usb: 'USB', elrs: 'ELRS (radio bridge)', lora: api.gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa' }[u];
-        text(via, u ? `Sending via ${name}` : 'No uplink. Connect USB or the LoRa ground radio.');
+        const name = { usb: 'USB', mavlink: 'MAVLink', lora: api.gs.links.lora.mode === 'sim' ? 'LoRa (simulated)' : 'LoRa' }[u];
+        text(via, u ? `Sending via ${name}` : 'No uplink. Connect USB, the LoRa ground radio or a MAVLink radio.');
         grid.classList.toggle('disabled', !u);
-        // Not every command exists on every link (ELRS carries the Foxeer firmware's set).
+        // Not every command exists on every link (the radios carry the firmware's command set).
         const loraSerial = u === 'lora' && api.gs.links.lora.mode === 'serial';
-        for (const { c, b } of cmdBtns) b.disabled = ((u === 'elrs' || loraSerial) && !c.elrs) || (u === 'lora' && !loraSerial && c.lora === false);
-        osdBtn.disabled = u === 'elrs' || loraSerial;
+        for (const { c, b } of cmdBtns) b.disabled = (loraSerial && !c.radio) || (u === 'mavlink' && !mavCommand(c)) || (u === 'lora' && !loraSerial && c.lora === false);
+        osdBtn.disabled = u === 'mavlink' || loraSerial;
         // Arm / disarm live in the Rocket control widget.
         fill(armRow);
         fill(logEl, api.gs.cmdLog.slice(0, 4).map((c) => h('div', { class: 'gs-cmd' }, h('span', { class: 'mono muted' }, new Date(c.at).toLocaleTimeString([], { hourCycle: 'h23' })), h('span', c.label), h('span', { class: 'muted' }, `${c.via} · ${c.state}`))));
