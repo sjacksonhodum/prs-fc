@@ -2,9 +2,10 @@
 
 ## Requirements
 
-- Node 18+ (22 recommended)
+- Node 22 (18+ works for the configurator)
 - PlatformIO (`pip install platformio`, or the VS Code extension)
 - Chrome or Edge for Web Serial / WebUSB
+- Optional: `pip install pymavlink` to regenerate the MAVLink definitions
 
 ## Configurator
 
@@ -12,8 +13,8 @@
 cd web
 npm install
 npm run dev          # http://localhost:5173
-npm test             # unit, protocol and simulated-flight tests
-npm run build        # static site in web/dist
+npm test             # unit, protocol, MAVLink and simulated-flight tests
+npm run build        # static site in web/dist, with the offline service worker
 npm run conformance -- --sim --flight             # firmware contract check against the simulator
 npm run conformance -- --port /dev/tty.usbmodem1  # same against a real board (npm i -D serialport)
 ```
@@ -22,14 +23,14 @@ npm run conformance -- --port /dev/tty.usbmodem1  # same against a real board (n
 
 | Folder | Contents |
 |---|---|
-| `core/` | FC client, serial and simulator transports, ground station hub, usage stats |
-| `shared/` | Protocol, telemetry layout, config defaults, log formats, OSD (shared with the simulator) |
-| `sim/` | Simulated flight computer and rocket physics (Web Worker) |
+| `core/` | FC client, transports, ground station hub, updates, diagnostics, usage stats |
+| `shared/` | Protocols (MSP, MAVLink, LoRa frames), telemetry layout, config defaults, log formats, OSD, VTX table, range maths |
+| `sim/` | Simulated flight computer and rocket physics |
 | `tabs/` | One file per tab |
 | `flasher/` | STM32 DFU (WebUSB), ESP32 flashing, Intel HEX |
-| `ui/` | Components, charts, map, theme, preferences |
+| `ui/` | Components, charts, map, replay, range test, theme, preferences, offline app |
 
-The simulator speaks the same binary protocol as the firmware, so the UI is the same code for both.
+The simulator speaks the same protocols as the firmware, so the UI is the same code for both.
 
 ## Firmware
 
@@ -38,11 +39,11 @@ cd firmware
 pio run                  # build
 pio run -t upload        # flash over DFU
 pio device monitor       # console at 115200, type "help"
-make -C test/host        # flight core and MSP bridge tests on the PC
+make -C test/host        # flight core, MAVLink, SmartAudio and MSP bridge tests on the PC
 ```
 
-Settings are compiled in from `include/config.h`. Power board and OSD settings can also be
-changed from the configurator and are saved in the MCU's flash.
+`include/config.h` holds the defaults; users change most settings from the configurator
+(`src/settings.cpp`), and they're saved in the MCU's flash.
 
 ## LoRa radios
 
@@ -52,48 +53,62 @@ pio run -e heltec_rocket -t upload
 pio run -e heltec_ground -t upload
 ```
 
-## Releasing firmware
+## Versions
 
-Nothing to do by hand: the Pages workflow builds every board env in
-`firmware/platformio.ini` and both radios on each push to `main`, and the web flasher
-offers those builds, versioned by `git describe`. Pull requests get the same build and
-tests as a check, without deploying.
+One version number covers the firmware, both radios and the configurator. `VERSION` holds the
+next release. A build from a commit tagged `v<VERSION>` is that version (`0.2.0`); anything
+else is a dev build (`0.2.0-dev.5+abc1234`), which sorts after `0.1.0` and before `0.2.0`.
+`scripts/version.py` and `web/scripts/version.mjs` compute it.
 
-To try the flasher with local builds:
+## Changelog
 
-```sh
-cd firmware && pio run
-cd ../lora && pio run
-cd ../web && npm run firmware:release && npm run dev
-```
+`CHANGELOG.md` is the user-facing list of changes. The configurator shows it under Settings ›
+What's new and uses it in the update notice; each GitHub release uses its section as release
+notes. Add a line under `## [Unreleased]` with every user-visible change, in plain words.
+
+## Releasing
+
+1. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [0.2.0] - 2027-01-15` (today's date)
+   and start a new empty `## [Unreleased]` above it.
+2. Make sure `VERSION` says `0.2.0`. Commit.
+3. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+4. The Release workflow builds every board and both radios, runs the tests, and publishes a
+   GitHub release with the changelog section as notes. Pages then lists it in the flasher as
+   the stable build, and connected users see the update notice.
+5. Bump `VERSION` to the next version (`0.3.0`) and commit.
 
 ## Deploying the configurator
 
-`.github/workflows/pages.yml` builds the firmware, runs all tests, and publishes `web/` to
-GitHub Pages on every push to `main`. One-time setup: repository **Settings → Pages → Source: GitHub Actions**.
+`.github/workflows/pages.yml` builds the firmware for every board env in
+`firmware/platformio.ini` and both radios, runs all tests, and publishes `web/` to GitHub Pages
+on every push to `main`. The flasher lists the newest stable release and the current dev
+build. Pull requests get the same build and tests without deploying.
 
 Usage stats are off unless the `STATS_URL` repository variable is set. See
 [stats/README.md](../stats/README.md).
 
-## Protocol
+## Protocols
 
-[PROTOCOL.md](PROTOCOL.md) describes the USB protocol (MSP v2). The radio frame formats are
-in `firmware/lib/RocketCore/src/rocket_proto.h` and mirrored in `web/src/shared/prs3.js`
-and `firmware/tools/ground/rocket_protocol.py`; `web/test/prs3.test.js` checks the web
-decoder against byte vectors from the C++ encoder.
+- USB: [PROTOCOL.md](PROTOCOL.md) (MSP v2)
+- Radio, MAVLink: [MAVLINK.md](MAVLINK.md). Message structs are generated:
+  `python3 firmware/tools/gen_mavlink.py` (needs pymavlink). Tests compare frames byte for byte
+  with pymavlink in C++ and JS
+- Radio, LoRa: `firmware/lib/RocketCore/src/rocket_proto.h`, mirrored in
+  `web/src/shared/prs3.js`; `web/test/prs3.test.js` uses byte vectors from the C++ encoder
+- VTX: SmartAudio, `firmware/lib/RocketCore/src/smartaudio.h`
 
 ## Adding a board
 
 See [PORTING.md](PORTING.md). Board requests from the configurator arrive as GitHub issues
 (label `board request`) or, without a GitHub account, on the stats dashboard.
 
-## Not implemented in firmware yet
+## Not in the firmware yet
 
 The configurator and simulator support these; the Foxeer firmware does not:
 
-- Writable config for most sections (only power board and OSD are saved)
 - Pyro channels (needs hardware with an arming switch and continuity sense)
-- Servos and VTX control
+- Servos and IRC Tramp VTXs
 - GPS satellite list
 - NeoPixels alongside the radio link (needs a DMA driver)
 - A high-g accelerometer for motors above ±16 g
+- Settings for programs, LEDs, recording timeout and GPIO (still the compiled-in defaults)

@@ -1,32 +1,55 @@
 # Changelog
 
-What each PRS-FC release brings. Firmware, radios and configurator share one
-version number. The configurator shows this list under **Settings → What's new**,
-and each release on GitHub uses its section as release notes.
+What each PRS-FC release brings. Firmware, radios and configurator share one version
+number. The configurator shows this list under **Settings → What's new**, and each release on
+GitHub uses its section as release notes.
 
 ## [Unreleased]
 
-### Added
-- Version numbers for the firmware, radios and configurator, shown everywhere a version appears
-- Stable releases from git tags, with these notes; dev builds from `main` stay available in the flasher
-- Configurator: "update available" notice when the flight computer or a radio runs older firmware
-- Configurator: What's new page listing every release
-- Configurator: Report a bug button that pre-fills versions and diagnostics, plus a GitHub bug report form
+The first release. Everything below is new.
 
-## [0.1.0] - 2026-12-03
-
-First public version.
-
-### Added
-- Foxeer H743 firmware: launch, burnout, apogee and landing detection, 16 MB flash log
-  (1 kHz IMU in flight, system record with outputs, recording, CPU and temperatures)
-- LoRa telemetry and commands through two Heltec V3 radios, with radio updates through the FC
+### Flight computer (Foxeer H743)
+- Launch, burnout, apogee and landing detection, with a baro backup for launch and apogee
+- 16 MB flash log: every IMU sample in flight (1 kHz), GPS, baro, battery, and a system record
+  with power outputs, recording state, CPU load and temperatures
+- Settings changed from the configurator and saved on the board: craft name, radio link and
+  UARTs, arm and find-me switches, launch and landing detection, battery, GPS, logging rates,
+  telemetry rate and the DJI OSD canvas. UART changes apply after a reboot
+- Radio link over LoRa (two Heltec V3 radios) or MAVLink 2 (ExpressLRS in MAVLink mode, SiK /
+  RFD900): telemetry, commands with confirmations, switches over ExpressLRS, and the settings
+  as MAVLink parameters for QGroundControl and Mission Planner
+- SmartAudio VTX control (1.0, 2.0, 2.1): band, channel or custom frequency, power and pit
+  mode from a Betaflight-style VTX table. Pit mode at power-up and after landing, running
+  when armed (editable programs)
 - DJI MSP and analog OSD with Pad / Flight / Recovery profiles
 - PRS power board: five switched outputs with "on while recording"
-- Configurator: ground station, log viewer, OSD and font editor, CLI, firmware flasher, simulator
-- Configurator: Settings tab (theme, auto-reconnect, anonymous usage stats)
-- Board requests from the configurator, board search in the flasher, porting guide
-- Hosted configurator on GitHub Pages, built and tested on every push
+- Calibration no longer waits for the 20 s timeout at the 1 kHz IMU rate
 
-### Fixed
-- Calibration could wait for the 20 s timeout at the 1 kHz IMU rate
+### LoRa radios (Heltec V3)
+- Rocket and ground radios with OLED status pages; updates through the flight computer's
+  USB, no need to reach the rocket radio's USB-C
+
+### Configurator
+- Hosted at https://sjacksonhodum.github.io/prs-fc/ and works offline once opened: the app,
+  your firmware downloads and viewed map tiles. Installable as an app
+- Firmware update notice when the board or a radio runs older firmware, with the changes
+  listed; stable releases and dev builds in the flasher
+- Ground station: LoRa, MAVLink and USB links, rocket control, map, video, and a range test
+  that logs signal against distance and projects the maximum range
+- Log viewer with flight replay: 3D attitude, track and events played back in sync with the
+  charts. CSV, JSON and KML export
+- Radio link tab (LoRa or MAVLink, switches, RC channels) and a Telemetry tab that decodes
+  every frame the FC sent
+- Camera & VTX: live VTX state, band / channel / power, VTX table editor with Betaflight
+  import and export
+- Fields the firmware can't change are locked; the configurator offers a reboot when a
+  change needs one
+- Settings: theme, auto-reconnect, update channel, offline use, anonymous usage stats,
+  What's new
+- Report a bug (pre-filled with versions and diagnostics), request a board, board search in
+  the flasher
+- Simulator: every tab works against a simulated rocket, including the MAVLink link
+
+### Removed
+- The ExpressLRS CRSF telemetry mode and the EdgeTX bridge scripts: ExpressLRS now uses its
+  MAVLink mode

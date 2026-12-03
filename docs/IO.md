@@ -11,7 +11,8 @@ below; the rest runs in the simulator and is planned.
 | Programs (events → actions) | Yes, default set compiled in |
 | Buzzer patterns | Yes |
 | NeoPixels | Off by default (the bit-banged driver disturbs the link UART) |
-| Servos, pyro, VTX control | No |
+| VTX pit mode and power (SmartAudio) | Yes |
+| Servos, pyro | No |
 
 ## Motor pads as GPIO
 
@@ -38,7 +39,8 @@ A program is: **when** *event*, **only if** *conditions*, **then** *steps*.
   timers
 - **Conditions:** phase, armed, recording, GPS fix, link, altitude, battery, inputs, rails
 - **Steps:** DVR, GPIO, LEDs, rails, recording, logging, log markers and buzzer, with
-  **Wait** steps between them. OSD, GPS-rate and servo steps exist in the simulator only
+  **Wait** steps between them, plus VTX pit mode and power. OSD, GPS-rate and servo steps
+  exist in the simulator only
 
 All automatic behaviour, including the defaults (record on arm, locator beeper after
 landing, and so on), is an editable program. Programs can never arm the FC.

@@ -16,21 +16,26 @@ Wiring and first flight: [docs/SETUP.md](../docs/SETUP.md).
 
 | Path | Contents |
 |---|---|
-| `include/config.h` | User settings: link mode, UARTs, OSD, GPS, battery, logging, launch detection |
+| `include/config.h` | Defaults for every setting; most can be changed from the configurator (`src/settings.*`) |
 | `include/boards/` | Per-board pin maps and pad tables, selected by `-DBOARD_<NAME>` ([porting](../docs/PORTING.md)) |
-| `lib/RocketCore/` | Hardware-independent core: flight logic, Kalman filter, AHRS, CRSF, radio protocol, log format (tested on the PC) |
+| `lib/RocketCore/` | Hardware-independent core: flight logic, Kalman filter, AHRS, LoRa frames, MAVLink, SmartAudio, log format (tested on the PC) |
 | `src/main.cpp` | Main loop |
 | `src/imu.* baro.* gps.* power.* beeper.*` | Drivers (MPU6000 / ICM42688P, DPS310, u-blox / NMEA) |
 | `src/flashlog.* logger.*` | 16 MB flash log |
-| `src/link.*` | Radio link (LoRa or ELRS) |
+| `src/link.*`, `src/mav_link.*` | Radio link: LoRa, or MAVLink ([docs/MAVLINK.md](../docs/MAVLINK.md)) |
+| `src/settings.*` | Settings changed from the configurator or MAVLink, saved in the MCU's flash |
+| `src/vtx.*` | SmartAudio VTX control and the VTX table |
 | `src/osd*` | DJI MSP DisplayPort and analog AT7456E OSD |
 | `src/msp_host.*` | Configurator protocol on the USB port |
 | `src/pdb.*` | Power board outputs |
 | `src/io_core.*`, `src/io/`, `src/logic/` | GPIO, DVR trigger, LEDs, programs |
 | `test/host/` | PC tests |
-| `tools/` | `fc.py` (flash, commands), ground scripts (log download, link test) |
+| `tools/` | `fc.py` (flash, commands), `gen_mavlink.py`, `ground/download_log.py` |
 
 ## Pins
+
+The radio, air unit and SmartAudio can use T1/R1, T2/R2, T3/R3 or T7/R7 (Ports & modules in the
+configurator); the table shows the defaults.
 
 | Function | Pads | MCU |
 |---|---|---|
@@ -38,8 +43,9 @@ Wiring and first flight: [docs/SETUP.md](../docs/SETUP.md).
 | Baro DPS310 (I2C1) | on board | PB8 / PB9 |
 | Flash W25Q128 (SPI3) | on board | PC10/11/12, CS PA15 |
 | Analog OSD AT7456E (SPI1) | on board | PA5/6/7, CS PA4 |
-| Link radio | T7 / R7 | UART7 PE8 / PE7 |
-| DJI MSP OSD | T2 / R2 | USART2 PA2 / PA3 |
+| Radio link (default) | T7 / R7 | UART7 PE8 / PE7 |
+| DJI MSP OSD (default) | T2 / R2 | USART2 PA2 / PA3 |
+| SmartAudio (optional) | T1 or T3 | USART1 PA9 / USART3 PB10 |
 | GPS | T6 / R6 | USART6 PC6 / PC7 |
 | Battery voltage | main pads | PC3 |
 | Buzzer / status LED | BZ / on board | PD2 / PC13 |
@@ -76,17 +82,25 @@ the FC is armed. Each step is reported as an event (`REC ON DVR + AIR UNIT`, `RE
 
 ## Radio link
 
-`LINK_MODE` in `config.h`:
+Set on the configurator's Radio link tab (or `LINK_MODE` for the default):
 
-- **`LINK_MODE_LORA`** (default): a Heltec V3 running [`../lora/`](../lora/) at 230400 baud.
-  The radio reports its byte budget four times a second and the FC paces telemetry to it.
-- **`LINK_MODE_CRSF`**: an ELRS receiver at 420000 baud, with the EdgeTX bridge in
-  [`../radio/`](../radio/).
+- **LoRa** (default): a Heltec V3 running [`../lora/`](../lora/) at 230400 baud. The radio
+  reports its byte budget four times a second and the FC paces telemetry to it. Frames:
+  `lib/RocketCore/src/rocket_proto.h` (fast, status, events; commands back in CRSF
+  `MSP_WRITE` frames). Repeated commands are ACKed but run once.
+- **MAVLink**: MAVLink 2 at 460800 baud for ExpressLRS in MAVLink mode, SiK / RFD900 radios,
+  or a ground station on a serial adapter. Telemetry, commands with ACKs, the settings as
+  parameters, and RC channels for the arm / find-me switches. See
+  [docs/MAVLINK.md](../docs/MAVLINK.md).
 
-Both carry the same frames (`lib/RocketCore/src/rocket_proto.h`): fast (altitude, speed,
-IMU, attitude, battery), status (GPS, maxima, health) and events. Commands come up in
-CRSF `MSP_WRITE` frames: ping, zero altitude, logging, locator beeper, arm, record and
-outputs, plus erase, reboot and sim behind a key. Repeats are ACKed but not run twice.
+The CLI's `linkbaud` and `tlmrate` change the baud and telemetry budget until reboot.
+
+## VTX
+
+With a UART set to "VTX SmartAudio" (one wire to the VTX), the FC reads the VTX's settings and
+sets band, channel (or the frequency, for custom bands), power and pit mode from the VTX table
+on Camera & VTX. Programs switch pit mode; by default the VTX is in pit mode at power-up and
+after landing, and runs when armed. SmartAudio 1.0, 2.0 and 2.1.
 
 ## Configurator connection
 
