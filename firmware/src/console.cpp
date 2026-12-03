@@ -8,6 +8,7 @@
 #include "osd.h"
 #include "link.h"
 #include "board.h"
+#include "version.h"
 #include "system.h"
 #include "config.h"
 #include "io_core.h"
@@ -25,7 +26,7 @@ static uint8_t s_len = 0;
 static void printStatus() {
     const FlightComputer& fc = R.fc;
     uint32_t now = millis();
-    OUT.printf("ProjectRocketship-3  fw %u  boot #%u  reset=%s  up %lus\r\n", logrec::FW_VERSION, R.bootCount,
+    OUT.printf("PRS-FC %s  boot #%u  reset=%s  up %lus\r\n", PRS_VERSION, R.bootCount,
                   sys::resetReasonName(R.resetReason), (unsigned long)(now / 1000));
     OUT.printf("state %-8s armed=%d sim=%d warm=%d  loop avg %luus max %luus\r\n", stateName(fc.state()), R.armed,
                   R.sim, R.warmRestart, (unsigned long)R.loopAvgUs, (unsigned long)R.loopMaxUs);
@@ -148,7 +149,7 @@ static void exec(char* l) {
     if (!strcmp(l, "help") || !strcmp(l, "?")) help();
     else if (!strcmp(l, "status") || !strcmp(l, "s")) printStatus();
     else if (!strcmp(l, "osd")) osd::command(arg, OUT);
-    else if (!strcmp(l, "version")) OUT.printf("PRS-FC fw %u, " BOARD_LABEL " (" BOARD_MCU "), built %s %s\r\n", logrec::FW_VERSION, __DATE__, __TIME__);
+    else if (!strcmp(l, "version")) OUT.printf("PRS-FC %s, " BOARD_LABEL " (" BOARD_MCU "), built %s %s\r\n", PRS_VERSION, __DATE__, __TIME__);
     else if (!strcmp(l, "dump")) {
         if (s_remote) OUT.print("dump prints CSV straight to USB; use the Logs tab (or tools/ground/download_log.py) instead\r\n");
         else dump();

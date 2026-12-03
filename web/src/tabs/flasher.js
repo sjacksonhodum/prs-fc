@@ -7,6 +7,8 @@ import { parseHex, binToImage, sha256 } from '../flasher/hex.js';
 import { DfuDevice, SimDfuDevice } from '../flasher/dfu.js';
 import { track } from '../core/stats.js';
 import { targetPicker } from '../ui/targetpicker.js';
+import { loadReleases, takeFlashWant, updateFor } from '../core/updates.js';
+import { compareVersions, shortVersion } from '../shared/version.js';
 import { flashEsp, espImageLayout, espAppImage, RadioConsole, SerialRadioTransport, openFcRadio, radioEstimate, RADIO_PRESETS, RADIO_BAUD, ROCKET_RADIO_BAUD } from '../flasher/esp.js';
 
 // What can be flashed: the flight computer (STM32, USB DFU) and the two PRS
@@ -63,16 +65,16 @@ export default {
 // Shared bits
 function releasePicker(target, onPick) {
   const el = h('div', { class: 'small muted' }, 'Checking for published releases…');
-  fetch('./firmware/releases.json').then((r) => r.json()).then((list) => {
-    const mine = list.filter((r) => r.target === target);
-    if (!mine.length) return fill(el, 'No published release yet. Build it (see the README) and load the .bin below, or run `npm run firmware:release`.');
-    fill(el, select({ value: '', options: [['', 'Choose a release…'], ...mine.map((r, i) => [i, `${r.version} · ${r.date}`])], onChange: async (i) => {
-      if (i === '') return;
-      const rel = mine[i];
-      const res = await fetch(rel.url);
-      onPick(rel, res);
-    } }));
-  }).catch(() => fill(el, 'Release list unavailable. Load a local file.'));
+  loadReleases().then((list) => {
+    const mine = list.filter((r) => r.target === target)
+      .sort((a, b) => (a.channel === b.channel ? compareVersions(b.version, a.version) : a.channel === 'stable' ? -1 : 1));
+    if (!mine.length) return fill(el, 'No published release for this board yet. Load a .bin below.');
+    const load = async (rel) => onPick(rel, await fetch(rel.url));
+    const want = takeFlashWant();
+    const pick = want?.target === target ? mine.findIndex((r) => r.version === want.version) : -1;
+    fill(el, select({ value: pick >= 0 ? pick : '', options: [['', 'Choose a release…'], ...mine.map((r, i) => [i, `${shortVersion(r.version)} · ${r.channel === 'stable' ? 'stable' : 'dev build'} · ${r.date}`])], onChange: (i) => i !== '' && load(mine[i]) }));
+    if (pick >= 0) load(mine[pick]);
+  });
   return el;
 }
 
@@ -156,7 +158,7 @@ function mountFc(root, fc) {
   }
 
   const boardField = h('span', { class: 'small muted' }, `${t.label} · ${t.mcu}`);
-  fetch('./firmware/releases.json').then((r) => r.json()).catch(() => []).then((list) => {
+  loadReleases().then((list) => {
     boardField.replaceWith(targetPicker({
       value: opts.target, releases: list, detected,
       onChange: (id) => { opts.target = id; opts.targetPicked = true; delete images.fc; fill(root); mountFc(root, fc); },
@@ -524,7 +526,8 @@ function radioSettingsPanel(device, fc, via) {
   async function read() {
     const c = await con.readCfg();
     const expected = device === 'heltec_rocket' ? 'rocket' : 'ground';
-    text(status, `${c.role} radio · fw ${c.fw} · ${con.label}`);
+    const up = updateFor(c.role === 'rocket' ? 'HELTEC_ROCKET' : 'HELTEC_GROUND', c.fw);
+    text(status, `${c.role} radio · fw ${shortVersion(c.fw)} · ${con.label}${up ? ` · update ${shortVersion(up.latest.version)} available: flash it above` : ''}`);
     fill(current,
       `On the radio: ${c.freqMHz.toFixed(3)} MHz · SF${c.sf} · ${c.bwKHz} kHz · 4/${c.cr} · ${c.powerDbm} dBm · net ${c.net}`,
       c.role !== expected && h('div', { style: { color: 'var(--warn)' } }, `This board runs the ${c.role} firmware. Pick "${c.role === 'rocket' ? 'Rocket' : 'Ground'} radio" above or flash it.`));

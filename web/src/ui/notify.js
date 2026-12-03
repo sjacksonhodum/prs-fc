@@ -4,6 +4,8 @@ import { icon } from './icons.js';
 import { toast, activity, onActivity, logActivity } from './toast.js';
 import { fc } from '../core/fc.js';
 import { lintConfig } from '../core/issues.js';
+import { updateFor, wantFlash, onReleases } from '../core/updates.js';
+import { shortVersion } from '../shared/version.js';
 
 let issues = [];
 const subs = new Set();
@@ -12,8 +14,21 @@ export function currentIssues() {
   return issues;
 }
 
+function updateIssues() {
+  if (!fc.connected || fc.sim || !fc.info) return [];
+  const u = updateFor(fc.info.board, fc.info.fw);
+  if (!u) return [];
+  const v = shortVersion(u.latest.version);
+  return [{
+    id: 'fw-update', level: 'info', tab: 'flasher',
+    title: `Firmware ${v} is available`,
+    detail: `This flight computer runs ${shortVersion(u.current)}.${u.notes.length ? ` New: ${u.notes.flatMap((e) => e.sections.Added || []).slice(0, 3).join('; ')}` : ''}`,
+    fix: { label: 'Update', apply: () => { wantFlash(fc.info.board, u.latest.version); location.hash = '#/flasher'; return `Firmware ${v} selected in the flasher`; } },
+  }];
+}
+
 export function refreshIssues() {
-  issues = fc.config ? lintConfig(fc.config) : [];
+  issues = fc.config ? [...updateIssues(), ...lintConfig(fc.config)] : [];
   subs.forEach((fn) => fn(issues));
 }
 
@@ -28,6 +43,7 @@ fc.on('connected', schedule);
 fc.on('config', schedule);
 fc.on('config-reset', schedule);
 fc.on('disconnected', schedule);
+onReleases(schedule);
 fc.on('event', (ev) => {
   if (ev.level === 'warn' || ev.level === 'error') logActivity(ev.msg, ev.level === 'error' ? 'error' : 'warn', 'fc');
   else if (ev.level === 'event' || ev.level === 'trigger') logActivity(ev.msg, 'info', 'fc');

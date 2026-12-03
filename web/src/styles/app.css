@@ -931,3 +931,11 @@ tr.row-conflict td { background: rgba(240, 82, 74, 0.05); }
 .tp-item:hover, .tp-item.active { background: var(--bg-3); color: var(--text); }
 .tp-empty { padding: 14px 8px; }
 .tp-foot { border-top: 1px solid var(--line); margin-top: 6px; padding: 8px 4px 2px; }
+
+.changelog { max-height: 420px; overflow-y: auto; }
+.changelog section + section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.changelog h3 { font-size: 14px; margin-bottom: 6px; }
+.changelog-k { text-transform: uppercase; letter-spacing: 0.04em; margin: 6px 0 2px; }
+.changelog ul { margin: 0; padding-left: 18px; }
+.changelog li { margin: 2px 0; color: var(--text-2); }
+.changelog code { font-size: 12px; }

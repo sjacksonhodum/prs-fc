@@ -1,0 +1,52 @@
+name: Bug report
+description: Something in the firmware, radios or configurator doesn't work
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The quickest way to file this is **Settings → Report a bug** in the configurator: it fills in versions and diagnostics for you.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where
+      options:
+        - Configurator
+        - Flight computer firmware
+        - LoRa radios
+        - Firmware flasher
+        - Ground station
+        - Logs
+        - OSD
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Connect the FC
+        2. Open Logs
+        3. ...
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions and diagnostics
+      description: Configurator, firmware and radio versions, browser, board. "Report a bug" fills this in.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Logs, screenshots, anything else
+      description: Drag a .prslog/.bin log or screenshots here

@@ -1,4 +1,5 @@
 import './styles/app.css';
+import './core/diagnostics.js';
 import { h, clear, text, fill } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { toast } from './ui/toast.js';
@@ -16,6 +17,9 @@ import { notificationCenter, issueBar } from './ui/notify.js';
 import { installPalette } from './ui/palette.js';
 import { confirmDialog } from './ui/toast.js';
 import { openBoardRequest } from './ui/boardrequest.js';
+import { openBugReport } from './ui/bugreport.js';
+import { loadReleases, onReleases, updateFor, wantFlash } from './core/updates.js';
+import { shortVersion } from './shared/version.js';
 
 const state = { tab: null, cleanup: null, busy: false, auto: false, userDisconnect: false, connectedAt: 0 };
 
@@ -28,6 +32,19 @@ const connInfo = h('div', { class: 'row' });
 const connBtn = button('Connect', { variant: 'primary', icon: 'usb', onClick: () => connectSerial() });
 const simBtn = button('Simulator', { icon: 'rocket', onClick: () => connectSim() });
 const discBtn = button('Disconnect', { onClick: () => disconnect() });
+const updateBtn = button('Update', { small: true, variant: 'primary', icon: 'download', onClick: () => {
+  const u = fc.connected && updateFor(fc.info.board, fc.info.fw);
+  if (u) wantFlash(fc.info.board, u.latest.version);
+  navigate('flasher');
+} });
+updateBtn.hidden = true;
+function paintUpdate() {
+  const u = fc.connected && !fc.sim && fc.info && updateFor(fc.info.board, fc.info.fw);
+  updateBtn.hidden = !u;
+  if (u) updateBtn.title = `Firmware ${shortVersion(u.latest.version)} is available (this board runs ${shortVersion(u.current)})`;
+  return u;
+}
+onReleases(paintUpdate);
 discBtn.hidden = true;
 
 const header = h('header', { class: 'app-header' },
@@ -40,7 +57,7 @@ const header = h('header', { class: 'app-header' },
     notificationCenter({ navigate: (id) => navigate(id), tabTitle: titleOf }),
     (themeBtn = h('button', { type: 'button', class: 'btn btn-ghost btn-icon', title: 'Light / dark', 'aria-label': 'Toggle light or dark theme', onclick: () => toggleTheme() })),
     h('span', { class: 'header-sep' }),
-    connInfo, simBtn, connBtn, discBtn));
+    updateBtn, connInfo, simBtn, connBtn, discBtn));
 
 const nav = h('nav', { class: 'side', 'aria-label': 'Tabs' });
 const main = h('main', { class: 'main' });
@@ -238,12 +255,17 @@ fc.on('connected', (info) => {
     }, d));
   }
   mount(state.tab === 'flasher' && !state.auto ? 'preflight' : state.tab || 'preflight');
+  loadReleases().then(() => {
+    const u = paintUpdate();
+    if (u) toast(`Firmware ${shortVersion(u.latest.version)} is available for this board. Click Update in the header.`, 'info', 7000);
+  });
 });
 
 fc.on('disconnected', ({ dfu }) => {
   track('disconnect', dfu ? 'dfu' : state.userDisconnect ? 'user' : 'lost', { seconds: Math.round((Date.now() - state.connectedAt) / 1000) });
   connBtn.hidden = simBtn.hidden = false;
   discBtn.hidden = true;
+  updateBtn.hidden = true;
   fill(connInfo);
   renderFlags(null);
   renderStatusbar();
@@ -372,6 +394,8 @@ const palette = installPalette(() => {
     act('DVR: toggle recording', async () => { const r = await fc.command('dvr', { state: 'toggle' }); if (!r.ok) toast(r.msg, 'error'); }, () => c() && fc.config.recording.dvr.enabled, 'recording', 'dvr runcam'),
     act('LEDs: rainbow test', () => fc.command('led', { target: 'all', effect: 'rainbow', seconds: 5 }), c, 'led', 'neopixel'),
     act('LEDs: back to auto', () => fc.command('led', { target: 'all', effect: 'auto' }), c, 'led', 'neopixel'),
+    act('Report a bug', openBugReport, null, 'warn', 'issue problem help'),
+    act("What's new", () => navigate('settings'), null, 'bell', 'changelog release notes version'),
     act('Request a board', openBoardRequest, null, 'plus', 'new flight controller support port'),
     act('Toggle light / dark theme', () => toggleTheme(), null, 'sun', 'theme mode'),
     act('Locator beeper on', () => fc.command('buzzer', { pattern: 'beacon' }), c, 'chevron', 'buzzer'),
@@ -387,6 +411,7 @@ paintThemeBtn();
 startSession({ theme: currentTheme(), autoReconnect: pref('autoReconnect') });
 mount(location.hash.replace('#/', '') || 'preflight');
 autoConnect();
+loadReleases();
 if (statsOn() && !pref('statsNoticeSeen')) {
   setTimeout(() => toast('PRS-FC sends anonymous usage stats (no logs or personal data). You can turn this off in Settings.', 'info', 9000), 1500);
   markStatsNoticeSeen();
