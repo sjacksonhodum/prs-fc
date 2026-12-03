@@ -19,6 +19,7 @@
 #include "geo.h"
 #include "dji_osd.h"
 #include "mavlink.h"
+#include "smartaudio.h"
 
 // Gaussian noise that is the same on every platform (std::normal_distribution
 // is implementation-defined, so libc++ and libstdc++ gave different flights).
@@ -571,8 +572,37 @@ static void testMavlink() {
     CHECK(feed("0055aafd0900000701010000000300000009008104035c10"), "resync after noise");
 }
 
+static void testSmartAudio() {
+    printf("[smartaudio]\n");
+    uint8_t out[16];
+    size_t n = sa::request(out, sa::GET_SETTINGS, nullptr, 0);
+    CHECK(hexOf(out, n) == "00aa5503009f", "GET_SETTINGS request %s", hexOf(out, n).c_str());
+    // v2.1 GET_SETTINGS reply: R1, 14 dBm, unlocked, 5658 MHz, 4 levels (14 20 26 29 dBm)
+    uint8_t d[] = {0xAA, 0x55, 0x11, 0x0B, 32, 0, 0x10, 0x16, 0x1A, 14, 3, 14, 20, 26, 29};
+    std::vector<uint8_t> f(d, d + sizeof d);
+    f.push_back(sa::crc8(f.data(), f.size()));
+    sa::Parser p;
+    bool got = false;
+    for (uint8_t b : f) got = p.push(b);
+    sa::Settings st;
+    CHECK(got && sa::decodeSettings(p.cmd(), p.data(), p.len(), st), "v2.1 settings parsed");
+    CHECK(st.version == 3 && st.channel == 32 && st.freqMHz == 5658 && st.power == 14 && st.levels == 4 && st.levelDbm[3] == 29, "v2.1 fields");
+    // Some VTXs count the CRC in the length byte: v2.0 reply, len 6.
+    uint8_t d2[] = {0xAA, 0x55, 0x09, 0x06, 4, 2, 0x02, 0x16, 0xE9};
+    std::vector<uint8_t> f2(d2, d2 + sizeof d2);
+    f2.push_back(sa::crc8(f2.data(), f2.size()));
+    got = false;
+    for (uint8_t b : f2) got = p.push(b);
+    CHECK(got && sa::decodeSettings(p.cmd(), p.data(), p.len(), st) && st.version == 2 && st.power == 2 && st.freqMHz == 5865 && st.pit(), "v2.0 settings, len counting the CRC, pit flag");
+    f2.back() ^= 1;
+    got = false;
+    for (uint8_t b : f2) got = got || p.push(b);
+    CHECK(!got, "bad CRC rejected");
+}
+
 int main() {
     testMavlink();
+    testSmartAudio();
     testCrsf();
     testProto();
     testAhrs();

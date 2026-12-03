@@ -59,6 +59,23 @@ class FakeSerial : public Print {
 };
 extern FakeSerial Serial;
 
+// UART stub (src/vtx.cpp): nothing attached.
+#define SERIAL_8N2 0
+class HardwareSerial {
+ public:
+  explicit HardwareSerial(PinName) {}
+  HardwareSerial(PinName, PinName) {}
+  void begin(uint32_t, int = 0) {}
+  void end() {}
+  void enableHalfDuplexRx() {}
+  int available() { return 0; }
+  int read() { return -1; }
+  size_t write(const uint8_t*, size_t n) { return n; }
+  size_t write(uint8_t) { return 1; }
+  void flush() {}
+  int availableForWrite() { return 64; }
+};
+
 // ---- STM32 HAL bits used by src/pdb.cpp (GPIO writes are recorded)
 struct GPIO_TypeDef { uint32_t odr = 0; };
 extern GPIO_TypeDef g_gpioB, g_gpioC, g_gpioE;

@@ -12,6 +12,7 @@
 #include "flashlog.h"
 #include "logger.h"
 #include "msp_host.h"
+#include "vtx.h"
 
 uint8_t prsDefaultPrograms(Program* p, uint8_t max);
 
@@ -44,6 +45,12 @@ static void runAction(const Action& a) {
       break;
     case Act::Record:
       io::setRecording(a.a != 0);
+      break;
+    case Act::Vtx:  // a: 0 pit, 1 run
+      vtx::setPit(a.a == 0);
+      break;
+    case Act::VtxPower:  // a: power table index
+      vtx::setPowerIndex((uint8_t)a.a);
       break;
     case Act::Buzzer:  // a: 0 off, 1 beacon (recovery buzzer), 2 short
       if (a.a == 1) R.findMe = true;

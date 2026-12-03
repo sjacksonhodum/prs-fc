@@ -222,6 +222,10 @@ int main() {
     sendText("cfg_ports_clash", 0x5011, "{\"section\":\"ports\",\"data\":{\"uarts\":[{\"id\":2,\"function\":\"lora\"},{\"id\":3,\"function\":\"displayport\"},{\"id\":3,\"function\":\"vtx_smartaudio\"}]}}");
     sendText("config_after", 0x5010, "");
     sendText("info_after", 0x5001, "");
+    sendText("cfg_vtx", 0x5011, "{\"section\":\"vtx\",\"data\":{\"enabled\":true,\"band\":\"X\",\"channel\":3,\"power\":1,\"table\":{\"bands\":[{\"name\":\"RACE\",\"letter\":\"R\",\"freqs\":[5658,5695,5732,5769,5806,5843,5880,5917]},{\"name\":\"CUSTOM\",\"letter\":\"X\",\"freqs\":[5600,5620,5640,5660,0,0,0,0]}],\"powers\":[{\"label\":\"25\",\"value\":14},{\"label\":\"400\",\"value\":26}]}}}");
+    sendText("cfg_vtx_bad", 0x5011, "{\"section\":\"vtx\",\"data\":{\"table\":{\"bands\":[{\"name\":\"BAD\",\"letter\":\"Z\",\"freqs\":[1200,0,0,0,0,0,0,0]}]}}}");
+    sendText("config_vtx", 0x5010, "vtx");
+    sendText("status_vtx", 0x5005, "");
     sendText("cfg_defaults", 0x5013, "");
     sendText("config_defaults", 0x5010, "");
     sendText("cfg_set_osd", 0x5011, "{\"section\":\"osd\",\"data\":{\"mode\":\"analog\",\"analogSystem\":\"NTSC\",\"units\":\"metric\"}}");

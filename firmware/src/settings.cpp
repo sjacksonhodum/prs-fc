@@ -282,7 +282,7 @@ void writableJson(JsonOut& j) {
   j.key("blackbox").open('[').vstr("rateFlightHz").vstr("ratePadHz").vstr("preTriggerS").close(']');
   j.key("telemetry").open('[').vstr("mavlink").close(']');
   j.key("osd").open('[').vstr("mode").vstr("analogSystem").vstr("units").vstr("profiles").vstr("switching").vstr("canvas").close(']');
-  j.key("vtx").open('[').vstr("enabled").vstr("band").vstr("channel").vstr("power").vstr("pitOnBoot").vstr("table").close(']');
+  j.key("vtx").open('[').vstr("enabled").vstr("band").vstr("channel").vstr("power").vstr("table").close(']');
   j.close('}');
 }
 

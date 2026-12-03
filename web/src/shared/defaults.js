@@ -1,4 +1,5 @@
 import { BOARD_TARGETS, DEFAULT_TARGET, boardTarget } from './constants.js';
+import { defaultTable } from './vtxtable.js';
 import { OSD_SYSTEMS, applyPreset, osdElements, OSD_SAMPLE } from './osd.js';
 
 export const CONFIG_SECTIONS = [
@@ -180,7 +181,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       fields: { attitude: true, gyro: true, acc: true, baro: true, gps: true, power: true, rx: true, rails: true, io: true },
       whenFull: 'stop',
     },
-    vtx: { protocol: 'none', band: 'R', channel: 1, power: 1 }, // the Foxeer firmware has no VTX control yet
+    vtx: { protocol: 'none', enabled: true, band: 'R', channel: 1, power: 0, table: defaultTable() },
     beeper: { enabled: true, pin: t.fixedPins?.beeper || '', type: 'active', inverted: false }, // Foxeer: PD2, active high
     io: {
       // Motor pads and spare pins used as plain GPIO.

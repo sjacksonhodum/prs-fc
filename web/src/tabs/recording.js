@@ -5,6 +5,7 @@ import { toast } from '../ui/toast.js';
 import { FLAG, BOARD_TARGETS } from '../shared/constants.js';
 import { pinRef } from '../ui/pinref.js';
 import { relatedPrograms } from '../ui/programs.js';
+import { vtxPanel, vtxTablePanel } from '../ui/vtxpanel.js';
 
 export default {
   id: 'camera',
@@ -101,13 +102,8 @@ export default {
       field('Status input', select({ path: `${dv}.statusInput`, options: [[0, 'None'], ...fc.config.io.inputs.map((i) => [i.id, i.name])] }), { help: 'Optional: wire the DVR REC LED to a GPIO input. The FC checks the DVR really toggled.' }),
       field('Auto resync', toggle({ path: `${dv}.autoResync` }), { help: 'If the status input disagrees, trust it and press again to match the recording state.' })));
 
-    const vtx = panel('Video transmitter', {},
-      h('div', { class: 'fields' },
-        field('Control', select({ path: 'vtx.protocol', options: [['smartaudio', 'SmartAudio'], ['tramp', 'IRC Tramp'], ['msp', 'MSP (digital)'], ['none', 'None']] })),
-        field('Band / channel', h('div', { class: 'row' },
-          select({ path: 'vtx.band', options: [['A', 'A'], ['B', 'B'], ['E', 'E'], ['F', 'Fatshark'], ['R', 'Raceband']] }),
-          select({ path: 'vtx.channel', options: [1, 2, 3, 4, 5, 6, 7, 8].map((c) => [c, `CH ${c}`]) }))),
-        field('Power', select({ path: 'vtx.power', options: [[0, '25 mW'], [1, '200 mW'], [2, '500 mW'], [3, '800 mW']] }))));
+    const vtx = vtxPanel(ctx);
+    const vtxTable = vtxTablePanel(ctx);
     const dvrAuto = relatedPrograms(ctx, { title: 'DVR automation', match: (t) => t.actions.some((a) => a.type === 'dvr') || ['dvr_start', 'dvr_stop'].includes(t.event.type) });
     const vtxAuto = relatedPrograms(ctx, {
       title: 'VTX automation',
@@ -115,7 +111,7 @@ export default {
       recipes: [{ label: 'Pit mode when disarmed', make: () => ({ group: 'Power', name: 'VTX pit mode when disarmed', event: { type: 'disarm', params: {} }, actions: [{ type: 'vtx', params: { mode: 'pit' } }] }) }],
     });
 
-    root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, live, timeout, dvr, dvrAuto), h('div', { class: 'stack' }, camera, recAuto, vtx, vtxAuto)));
+    root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, live, timeout, dvr, dvrAuto), h('div', { class: 'stack' }, camera, recAuto, vtx, vtxAuto)), vtxTable);
 
     onTelemetry(ctx, 10, (t) => {
       const d = t.dvr ?? 0;

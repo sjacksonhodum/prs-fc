@@ -99,7 +99,7 @@ assert.match(out, /ran_cmd 8\n/);
 assert.equal(json('cmd_findme').ok, false);
 assert.match(out, /ran_cmd 5\n/);
 assert.equal(json('cmd_gpio').msg, 'Output 1 is not enabled');
-assert.match(json('cmd_vtx').msg, /not supported/);
+assert.match(json('cmd_vtx').msg, /no SmartAudio UART/);
 ok('COMMAND: arm / buzzer reach runCommand, I/O commands reach io_core, unknown ones say so');
 
 assert.deepEqual(json('config_set'), { ok: true, reboot: false });
@@ -154,6 +154,15 @@ assert.equal(defs.board.name, 'ROCKET');
 assert.equal(defs.receiver.protocol, 'lora');
 assert.equal(defs.receiver.uart, 7);
 ok('settings: craft name, flight thresholds, UARTs and link mode saved; bad values refused with a reason; defaults restore');
+
+assert.deepEqual(json('cfg_vtx'), { ok: true, reboot: true });
+assert.match(decodeText(one('cfg_vtx_bad').payload), /out of range/);
+const vt = json('config_vtx').vtx;
+assert.deepEqual([vt.band, vt.channel, vt.power, vt.protocol], ['X', 3, 1, 'none']);
+assert.deepEqual(vt.table.bands.map((b) => [b.name, b.letter, b.freqs[0]]), [['RACE', 'R', 5658], ['CUSTOM', 'X', 5600]]);
+assert.deepEqual(vt.table.powers, [{ label: '25', value: 14 }, { label: '400', value: 26 }]);
+assert.equal(json('status_vtx').vtx.linked, false);
+ok('VTX: table (bands, custom frequencies, power levels) and band / channel / power saved; bad frequencies refused');
 
 assert.ok(info.writableSections.includes('flight') && info.writableSections.includes('osd') && info.writableSections.includes('power'));
 assert.deepEqual(info.writableKeys.osd, ['mode', 'analogSystem', 'units', 'profiles', 'switching', 'canvas']);
