@@ -7,6 +7,7 @@
 // board really runs, CONFIG_SET/SAVE answer with an error that says so.
 #include "msp_host.h"
 #include "board.h"
+#include "version.h"
 #include "config.h"
 #include "state.h"
 #include "system.h"
@@ -223,9 +224,7 @@ void fcInfo(JsonOut& j) {
   snprintf(uid, sizeof uid, "%08lX", (unsigned long)sys::uniqueId());
   j.open('{');
   j.key("name").vstr(CRAFT_NAME);
-  char fw[24];
-  snprintf(fw, sizeof fw, "PRS3-%u", logrec::FW_VERSION);
-  j.key("fw").vstr(fw);
+  j.key("fw").vstr(PRS_VERSION);
   j.key("api").vstr(API_VERSION);
   j.key("board").vstr(BOARD_ID);
   j.key("boardLabel").vstr(BOARD_LABEL);

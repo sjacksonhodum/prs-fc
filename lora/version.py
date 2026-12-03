@@ -1,11 +1,15 @@
-# Stamps the git version into the firmware (PRS_LORA_FW) and, after a build,
-# writes firmware-merged.bin: bootloader + partitions + app in one image that
-# the web flasher writes at offset 0.
+# Stamps the PRS-FC version (scripts/version.py) into the firmware as
+# PRS_LORA_FW and, after a build, writes firmware-merged.bin: bootloader +
+# partitions + app in one image that the web flasher writes at offset 0.
+import os
 import subprocess
+import sys
 Import("env")
 
+sys.path.insert(0, os.path.join(env.subst("$PROJECT_DIR"), "..", "scripts"))
 try:
-    ver = subprocess.check_output(["git", "describe", "--always", "--dirty"], cwd=env.subst("$PROJECT_DIR"), text=True).strip()
+    from version import version
+    ver = version()
 except Exception:
     ver = "dev"
 env.Append(CPPDEFINES=[("PRS_LORA_FW", env.StringifyMacro(ver))])

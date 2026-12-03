@@ -1,0 +1,50 @@
+name: Release
+
+# Push a tag like v0.2.0 (matching VERSION, with a CHANGELOG.md section) to
+# publish a stable release: firmware for every board and both radios, with the
+# changelog section as release notes. The Pages workflow then lists it in the
+# web flasher as the stable build.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the tag matches VERSION
+        run: |
+          test "v$(cat VERSION)" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match VERSION $(cat VERSION)"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini', 'lora/platformio.ini') }}
+      - run: pip install platformio
+      - name: Release notes
+        run: node web/scripts/changelog-section.mjs "$GITHUB_REF_NAME" > notes.md
+      - name: Firmware (every board)
+        run: pio run
+        working-directory: firmware
+      - name: Firmware tests
+        run: make -C firmware/test/host
+      - name: LoRa radios
+        run: pio run
+        working-directory: lora
+      - name: Collect images
+        run: node web/scripts/firmware-release.mjs --manifest release-assets
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release-assets/* --title "PRS-FC $GITHUB_REF_NAME" --notes-file notes.md

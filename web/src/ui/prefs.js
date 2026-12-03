@@ -2,6 +2,7 @@
 const KEY = 'prs.prefs';
 const DEFAULTS = {
   autoReconnect: true,
+  updateChannel: 'stable',
   stats: !navigator.globalPrivacyControl,
   statsNoticeSeen: false,
 };

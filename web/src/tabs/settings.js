@@ -4,8 +4,28 @@ import { pageHeader } from '../ui/page.js';
 import { pref, setPref } from '../ui/prefs.js';
 import { themeMode, setThemeMode } from '../ui/theme.js';
 import { statsAvailable, anonId, resetAnonId, APP_VERSION } from '../core/stats.js';
+import { CHANGELOG } from '../core/updates.js';
+import { shortVersion } from '../shared/version.js';
 import { toast } from '../ui/toast.js';
 import { openBoardRequest, REPO } from '../ui/boardrequest.js';
+import { openBugReport } from '../ui/bugreport.js';
+
+// Changelog items may carry `code` spans.
+function inline(s) {
+  return s.split(/(`[^`]+`)/).map((p) => (p.startsWith('`') ? h('code', p.slice(1, -1)) : p));
+}
+
+function changelogSection([k, items]) {
+  return h('div', {},
+    h('div', { class: 'tiny muted changelog-k' }, k),
+    h('ul', items.map((i) => h('li', inline(i)))));
+}
+
+export function whatsNew(entries = CHANGELOG) {
+  return h('div', { class: 'changelog' }, entries.map((e) => h('section', {},
+    h('h3', e.version === 'Unreleased' ? 'Next release (in development)' : e.version, e.date && h('span', { class: 'tiny muted' }, ` · ${e.date}`)),
+    Object.entries(e.sections).map(changelogSection))));
+}
 
 export default {
   id: 'settings',
@@ -23,10 +43,15 @@ export default {
           onChange: (m) => setThemeMode(m),
         }))));
 
-    const connection = panel('Connection', {},
+    const connection = panel('Connection and updates', {},
       h('div', { class: 'fields' },
         field('Auto-reconnect', toggle({ value: pref('autoReconnect'), onChange: (v) => setPref('autoReconnect', v) }),
-          { help: 'Connect automatically when a flight computer you have used before is plugged in, and on page load. Chrome remembers ports you picked once.' })));
+          { help: 'Connect automatically when a flight computer you have used before is plugged in, and on page load. Chrome remembers ports you picked once.' }),
+        field('Firmware updates', segmented({
+          value: pref('updateChannel'), small: true,
+          options: [['stable', 'Stable releases'], ['dev', 'Include dev builds']],
+          onChange: (v) => setPref('updateChannel', v),
+        }), { help: 'Stable releases are tagged and tested. Dev builds are made from every change on main and may be broken.' })));
 
     const idEl = h('span', { class: 'mono small' }, anonId());
     const stats = panel('Anonymous usage stats', {},
@@ -39,12 +64,17 @@ export default {
         ? 'Helps show how many people use PRS-FC and which parts matter. Sent: a random browser ID, tabs opened, board and firmware names, a one-way hash of the board ID, flash results, browser and OS name, and errors. Never sent: flight logs, GPS positions, settings, file names or your IP address.'
         : 'This build has no stats server configured, so nothing is sent.'));
 
-    const about = panel('About', {},
+    const help = panel('Help', {},
       h('div', { class: 'fields' },
-        field('Version', h('span', { class: 'mono small' }, APP_VERSION)),
+        field('Version', h('span', { class: 'mono small' }, shortVersion(APP_VERSION))),
         field('Source', h('a', { href: REPO, target: '_blank', rel: 'noopener' }, REPO.replace('https://', ''))),
+        field('Something broken?', button('Report a bug', { small: true, icon: 'warn', onClick: openBugReport })),
         field('Supported boards', h('span', { class: 'row' }, 'Foxeer H743', button('Request a board', { small: true, onClick: openBoardRequest })))));
 
-    root.append(h('div', { class: 'cols-2' }, h('div', { class: 'stack' }, appearance, connection, about), stats));
+    const news = panel("What's new", { sub: 'Changes in each release' }, whatsNew());
+
+    root.append(h('div', { class: 'cols-2' },
+      h('div', { class: 'stack' }, appearance, connection, help),
+      h('div', { class: 'stack' }, news, stats)));
   },
 };
