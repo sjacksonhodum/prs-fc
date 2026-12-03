@@ -7,6 +7,7 @@ import { createMap } from '../ui/map.js';
 import { parseAnyLog as parseLog } from '../shared/prs3.js';
 
 import { track } from '../core/stats.js';
+import { createReplay } from '../ui/replay.js';
 
 export const OPEN_LATEST = 'prs.openLatestLog';
 import { PHASES, PHASE_LABEL } from '../shared/constants.js';
@@ -122,12 +123,16 @@ export default {
 
     let charts = [];
     let map = null;
+    let replay = null;
     ctx.onDestroy(() => {
+      replay?.destroy();
       charts.forEach((c) => c.destroy());
       map?.destroy();
     });
 
     function openLog(log, name, raw) {
+      replay?.destroy();
+      replay = null;
       charts.forEach((c) => c.destroy());
       charts = [];
       map?.destroy();
@@ -202,9 +207,11 @@ export default {
       const phaseList = h('dl', { class: 'kv small' }, log.phases.flatMap((p) => [h('dt', PHASE_LABEL[PHASES[p.phase]]), h('dd', `T+${((p.t - t0) / 1000).toFixed(2)} s`)]));
 
       const mapEl = h('div', { class: 'map', style: { height: '300px' } });
+      replay = createReplay(log, tSec, { charts: () => charts, map: () => map });
       fill(viewer, 
         panel(name, { sub: `${log.header.board} · fw ${log.header.fw} · ${new Date(log.header.created).toLocaleString()}`, actions: exports },
           h('div', { class: 'metrics' }, Object.values(s))),
+        replay.el,
         h('div', { class: 'cols-2', style: { gridTemplateColumns: 'minmax(0,1.8fr) minmax(280px,1fr)' } },
           panel('Plots', { sub: 'Drag to zoom, double-click to reset', actions: null }, h('div', { style: { marginBottom: '12px' } }, picker), chartArea),
           h('div', { class: 'stack' },

@@ -213,6 +213,21 @@ export class LineChart {
     }
     ctx.restore();
 
+    // replay cursor
+    if (this.cursor != null) {
+      const xx = Math.round(x(this.cursor)) + 0.5;
+      if (xx >= L && xx <= L + pw) {
+        ctx.save();
+        ctx.strokeStyle = this.colors.text || '#888';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(xx, T);
+        ctx.lineTo(xx, T + ph);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // series (decimate to ~2 points per pixel)
     ctx.save();
     ctx.beginPath();
@@ -337,6 +352,13 @@ export class LineChart {
       this.o.onZoom?.(null);
       this.request();
     });
+  }
+
+  // Vertical line at time t (static charts, replay); null hides it.
+  setCursor(t) {
+    if (this.cursor === t) return;
+    this.cursor = t;
+    this.request();
   }
 
   setView(v) {

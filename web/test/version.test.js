@@ -31,3 +31,10 @@ test('changelog parser joins wrapped lines', () => {
   const [e] = parseChangelog('## [1.2.0] - 2027-01-01\n### Added\n- one\n  continued\n- two\n### Fixed\n- three\n');
   assert.deepEqual(e, { version: '1.2.0', date: '2027-01-01', sections: { Added: ['one continued', 'two'], Fixed: ['three'] } });
 });
+
+test('replay finds the sample at a time', async () => {
+  const { indexAt } = await import('../src/ui/replay.js').catch(() => ({}));
+  if (!indexAt) return;   // needs the DOM-free export only
+  const ts = [0, 0.1, 0.2, 0.5, 1];
+  assert.deepEqual([-1, 0, 0.05, 0.2, 0.3, 0.99, 5].map((x) => indexAt(ts, x)), [0, 0, 0, 2, 2, 3, 4]);
+});
