@@ -9,6 +9,7 @@
 #include "prs_board.h"
 #include "version.h"
 #include "settings.h"
+#include "vtx.h"
 #include "config.h"
 #include "state.h"
 #include "system.h"
@@ -256,9 +257,9 @@ void armingBlockers(JsonOut& j) {
 void status(JsonOut& j) {
   j.open('{');
   j.key("armingBlockers"); armingBlockers(j);
-  j.key("vtx").vnull();
+  j.key("vtx"); vtx::statusJson(j);
   j.key("buzzer").vstr(R.findMe ? "beacon" : "off");
-  j.key("gpsRateHz").vint(GPS_RATE_HZ);
+  j.key("gpsRateHz").vint(settings::get().gpsRateHz);
   j.key("osdMessage").vnull();
   j.key("osdProfile").vint(osd_screens::activeProfile());
   j.key("osdOverride").vbool(osd_screens::overridden());
@@ -444,6 +445,7 @@ void config(JsonOut& j, const char* only) {
     osd_screens::configJson(j);
     j.close('}');
   }
+  if (want("vtx")) vtx::configJson(j);
   if (want("leds")) {
     j.key("leds").open('{').key("enabled").vbool(false).close('}');
   }
@@ -488,6 +490,13 @@ void command(const char* js) {
   else if (!strcmp(cmd, "findme")) { jsonStr(js, "state", st, sizeof st); c.cmd = CMD_FINDME; c.arg = strcmp(st, "off") ? 1 : 0; }
   else if (!strcmp(cmd, "sim_flight")) { c.cmd = CMD_SIM_START; c.key = DANGER_KEY; }
   else if (!strcmp(cmd, "ping")) c.cmd = CMD_PING;
+  else if (!strcmp(cmd, "vtx")) {
+    flightCmd = false;
+    long lvl;
+    if (!vtx::active()) { ok = false; snprintf(msg, sizeof msg, "no SmartAudio UART set (Ports)"); }
+    else if (jsonStr(js, "mode", st, sizeof st)) { vtx::setPit(!strcmp(st, "pit")); snprintf(msg, sizeof msg, "VTX %s", st); }
+    else if (jsonNum(js, "level", lvl)) { vtx::setPowerIndex((uint8_t)lvl); snprintf(msg, sizeof msg, "VTX power %ld", lvl); }
+  }
   else if (!strcmp(cmd, "osd_profile")) {
     // "Show on FC": preview a profile on the goggles until the next arm (null = automatic)
     flightCmd = false;
@@ -558,6 +567,8 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       if (!strcmp(section, "osd")) {
         osd::applyJson(data);
         ok = !jsonFind(data, "canvas") || settings::applyJson("osd", data, err, sizeof err);
+      } else if (!strcmp(section, "vtx")) {
+        ok = vtx::applyJson(data, err, sizeof err);
       } else if (!strcmp(section, "power")) {
         if (PDB_ENABLED && jsonFind(data, "rails") && !pdb::applyRailsJson(data, err, sizeof err)) ok = false;
         else ok = settings::applyJson("power", data, err, sizeof err);
@@ -570,7 +581,7 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
     }
     case CONFIG_SAVE:
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
-      if ((PDB_ENABLED && !pdb::save()) || !osd::save() || !settings::save()) return replyText(cmd, "saving to the FC's flash failed", true);
+      if ((PDB_ENABLED && !pdb::save()) || !osd::save() || !settings::save() || !vtx::save()) return replyText(cmd, "saving to the FC's flash failed", true);
       j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
       return replyJson(cmd, j);
     case CONFIG_DEFAULTS:

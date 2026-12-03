@@ -15,6 +15,7 @@
 #include "power.h"
 #include "beeper.h"
 #include "settings.h"
+#include "vtx.h"
 #include "flashlog.h"
 #include "logger.h"
 #include "link.h"
@@ -442,6 +443,7 @@ void setup() {
     link::begin();
     link::onCommand(onLinkCommand);
     osd::begin();
+    vtx::begin();
     logger::begin();
     io::begin();
 #if PDB_ENABLED
@@ -503,6 +505,7 @@ void loop() {
     link::poll();
     R.osdLink = osd::linked();
     osd::poll();
+    vtx::poll();
 
     logger::poll();
     flashlog::poll();
