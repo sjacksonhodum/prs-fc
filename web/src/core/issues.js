@@ -3,7 +3,7 @@
 // all agree. Issues: { id, level: 'error'|'warn'|'info', tab, title, detail, fix? }
 import { TRIGGER_ACTIONS, boardPads, padLabel } from '../shared/constants.js';
 
-const SINGLE = { serialrx: 'Receiver', gps: 'GPS', vtx_smartaudio: 'SmartAudio', vtx_tramp: 'Tramp', displayport: 'DisplayPort', runcam: 'RunCam', lora: 'LoRa' };
+const SINGLE = { mavlink: 'MAVLink radio', gps: 'GPS', vtx_smartaudio: 'SmartAudio', vtx_tramp: 'Tramp', displayport: 'DisplayPort', runcam: 'RunCam', lora: 'LoRa' };
 
 function assignUart(fn, baud) {
   return {
@@ -30,7 +30,8 @@ export function lintConfig(c) {
   for (const [fn, label] of Object.entries(SINGLE)) {
     if (counts[fn] > 1) add('error', 'ports', `dup-${fn}`, `${label} is assigned to ${counts[fn]} UARTs`, 'Only the first one will be used.');
   }
-  if (!has('serialrx')) add('warn', 'ports', 'no-rx', 'No receiver UART', 'ELRS link, switches and CRSF telemetry are unavailable.', assignUart('serialrx', 420000));
+  if (!has('lora') && !has('mavlink')) add('warn', 'ports', 'no-rx', 'No radio link UART', 'No telemetry or radio commands. Assign the PRS LoRa radio or a MAVLink radio.', assignUart('lora', 230400));
+  if (has('lora') && has('mavlink')) add('error', 'ports', 'two-links', 'LoRa and MAVLink are both assigned', 'The firmware runs one radio link: keep one of them.');
 
   // ---- pins: every output pin used once
   const pins = {};
@@ -88,12 +89,11 @@ export function lintConfig(c) {
   if (c.telemetry.lora.enabled && !has('lora')) add('error', 'telemetry', 'lora-uart', 'LoRa is enabled but no UART is assigned to it', 'Nothing will be transmitted.', assignUart('lora', 115200));
   if (!c.telemetry.lora.enabled && has('lora')) add('info', 'telemetry', 'lora-off', 'A UART is set to LoRa but LoRa telemetry is off');
   if (c.telemetry.lora.enabled && c.telemetry.lora.freqMHz >= 420 && c.telemetry.lora.freqMHz <= 450 && !c.telemetry.lora.callsign) add('warn', 'telemetry', 'lora-cs', 'No callsign for 433 MHz', '433 MHz is an amateur band in many countries.');
-  if (c.telemetry.crsf.enabled && !has('serialrx')) add('info', 'telemetry', 'crsf-norx', 'CRSF telemetry is on but there is no receiver UART');
   if (['smartaudio', 'tramp'].includes(c.vtx.protocol) && !has(c.vtx.protocol === 'smartaudio' ? 'vtx_smartaudio' : 'vtx_tramp')) {
     add('warn', 'camera', 'vtx-uart', `VTX uses ${c.vtx.protocol === 'smartaudio' ? 'SmartAudio' : 'Tramp'} but no UART is assigned`, 'Pit mode and power changes will not reach the VTX.', assignUart(c.vtx.protocol === 'smartaudio' ? 'vtx_smartaudio' : 'vtx_tramp', c.vtx.protocol === 'smartaudio' ? 4800 : 9600));
   }
   if (c.osd.enabled && c.osd.mode === 'digital' && !has('displayport')) add('error', 'osd', 'osd-dp', 'Digital OSD needs a DisplayPort UART', '', assignUart('displayport', 115200));
-  if (c.osd.switching.source === 'switch' && !has('serialrx')) add('warn', 'osd', 'osd-sw', 'OSD profiles follow a switch, but there is no receiver');
+  if (c.osd.switching.source === 'switch' && !has('mavlink')) add('warn', 'osd', 'osd-sw', 'OSD profiles follow a switch, but switches need a MAVLink radio (ExpressLRS in MAVLink mode)');
   for (const [i, p] of c.osd.profiles.entries()) if (c.osd.enabled && !(p.layouts[c.osd.mode] || []).length) add('info', 'osd', `osd-empty-${i}`, `OSD profile "${p.name}" is empty in ${c.osd.mode} mode`);
 
   // ---- camera
@@ -135,7 +135,7 @@ export function lintConfig(c) {
     }
     if ((t.event.type === 'pin_high' || t.event.type === 'pin_low') && !inputOk(t.event.params.input)) add('error', 'programmer', `trig-in-${t.id}`, `Program "${t.name}" waits on a missing or disabled input`);
     for (const cnd of t.conditions?.all || []) if (cnd.type === 'pin' && !inputOk(cnd.params.input)) add('error', 'programmer', `trig-cin-${t.id}`, `Program "${t.name}" checks a missing or disabled input`);
-    if (t.event.type === 'aux' && !has('serialrx')) add('warn', 'programmer', `trig-aux-${t.id}`, `Trigger "${t.name}" waits for a switch, but there is no receiver`);
+    if (t.event.type === 'aux' && !has('mavlink') && !t.builtin) add('warn', 'programmer', `trig-aux-${t.id}`, `Program "${t.name}" waits for a switch, but switches need a MAVLink radio`);
   }
 
   // ---- logging / beeper

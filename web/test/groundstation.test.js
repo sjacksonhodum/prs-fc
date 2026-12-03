@@ -1,8 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseReceiverLine, loraToFields, crsfToFields, CrsfStream } from '../src/shared/groundlink.js';
+import { parseReceiverLine, loraToFields } from '../src/shared/groundlink.js';
 import { buildLora, encodeCommand, decodeCommand, GS_COMMANDS } from '../src/shared/lora.js';
-import { buildCrsf } from '../src/shared/crsf.js';
 import { resolve, compact, overlaps, findSpot, clampItem } from '../src/shared/gridlayout.js';
 import { OSD_SAMPLE } from '../src/shared/osd.js';
 import { FLAG } from '../src/shared/constants.js';
@@ -30,21 +29,6 @@ test('LoRa packet -> ground station fields', () => {
   assert.equal(f.flags & FLAG.RECORDING, FLAG.RECORDING);
   assert.equal(f.sats, 14);
   assert.ok(Math.abs(f.lat - t.lat) < 1e-6);
-});
-
-test('CRSF stream with junk and split frames -> fields', () => {
-  const got = [];
-  const s = new CrsfStream((f) => got.push(crsfToFields(f)));
-  const a = buildCrsf('baro', t);
-  const b = buildCrsf('flightmode', t);
-  s.push(Uint8Array.of(0x00, 0x13, 0x37)); // junk
-  s.push(a.subarray(0, 3));
-  s.push(a.subarray(3));
-  s.push(b);
-  assert.equal(got.length, 2);
-  assert.equal(got[0].alt, 312.4);
-  assert.equal(got[1].phase, 3);
-  assert.equal(got[1].armed, true);
 });
 
 test('uplink command roundtrip; never arm or pyro', () => {

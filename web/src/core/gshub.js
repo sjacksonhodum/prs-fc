@@ -4,9 +4,9 @@
 //   lora  - the PRS LoRa ground radio (Heltec V3, lora/) on its own USB
 //           serial port: the main link. Carries the FC's full telemetry
 //           frames down and every radio command up
-//   elrs  - CRSF frames over the radio's USB port: EdgeTX "Telemetry Mirror",
-//           or the rktlnk.lua bridge (radio/), which also carries commands up
-//           to the Foxeer firmware
+//   mavlink - MAVLink 2 over a serial port: an ExpressLRS TX module or
+//           backpack in MAVLink mode, a SiK / RFD900 radio, or a USB-serial
+//           adapter. Telemetry down, COMMAND_LONG up with COMMAND_ACK back
 //
 // Each field remembers when it last changed and which link it came from, so
 // widgets can show age and grey out stale values. Survives tab changes.
@@ -16,8 +16,10 @@ import { fc } from './fc.js';
 import { FLAG } from '../shared/constants.js';
 import { parseReceiverLine, loraToFields, crsfToFields, CrsfStream } from '../shared/groundlink.js';
 import { GS_COMMANDS } from '../shared/lora.js';
-import { fromHex, toHex } from '../shared/crsf.js';
+import { fromHex, toHex } from '../shared/hex.js';
 import { buildCommandFrame, EVENT_CODES } from '../shared/prs3.js';
+import { MavParser, MAV_RESULT } from '../shared/mavlink.js';
+import { mavToFields, mavCommand, commandLong, gcsHeartbeat, simMavFrames } from '../shared/mavrocket.js';
 
 const now = () => performance.now();
 
@@ -83,7 +85,8 @@ class GroundHub extends Emitter {
     this.state = {};
     this.seen = {};      // field -> time
     this.src = {};       // field -> link kind
-    this.links = { usb: blankLink('usb'), lora: blankLink('lora'), elrs: blankLink('elrs') };
+    this.links = { usb: blankLink('usb'), lora: blankLink('lora'), mavlink: blankLink('mavlink') };
+    this.mavSeq = 0;
     this.cmdSeq = 0;
     this.cmdLog = [];
     this.track = [];
@@ -103,10 +106,10 @@ class GroundHub extends Emitter {
     if (L.times.length > 60) L.times.shift();
     if (meta.rssi != null) L.rssi = meta.rssi;
     if (meta.snr != null) L.snr = meta.snr;
-    const rank = { usb: 3, lora: 2, elrs: 1 };
+    const rank = { usb: 3, lora: 2, mavlink: 1 };
     for (const [k, v] of Object.entries(fields)) {
       if (v === undefined || v === null || Number.isNaN(v)) continue;
-      // A better link that is still fresh keeps the field (USB > LoRa > ELRS).
+      // A better link that is still fresh keeps the field (USB > LoRa > MAVLink).
       const cur = this.src[k];
       if (cur && cur !== kind && rank[cur] > rank[kind] && t - this.seen[k] < 1500) continue;
       this.state[k] = v;
@@ -183,20 +186,36 @@ class GroundHub extends Emitter {
     this.emit('links');
   }
 
-  #fromCrsf(frame) {
-    let f;
-    try {
-      f = crsfToFields(frame);
-    } catch {
-      this.links.elrs.errors++;          // a frame we can't decode must never drop the link
+  #fromMav(msg) {
+    const L = this.links.mavlink;
+    const r = mavToFields(msg);
+    if (!r) return;
+    if (r.radio) {
+      L.rssi = r.radio.rssi;
+      L.radio = r.radio;
+      this.emit('links');
       return;
     }
-    if (!f) return;
-    if (f.event) return this.#radioEvent('elrs', f.event);
-    this.#ingest('elrs', f, f.rssi != null ? { rssi: f.rssi } : {});
+    if (r.ack) {
+      const entry = this.cmdLog.find((c) => c.via === 'mavlink' && c.mavCmd === r.ack.command && c.state === 'sent');
+      if (entry) {
+        clearInterval(entry.retry);
+        entry.state = r.ack.result === 0 ? 'ACK' : `refused: ${MAV_RESULT[r.ack.result] || r.ack.result}`;
+        this.emit('command', entry);
+      }
+      return;
+    }
+    if (r.event) {
+      const L2 = this.links.mavlink;
+      L2.log.push(r.event.text);
+      if (L2.log.length > 50) L2.log.shift();
+      this.emit('radio-event', { ...r.event, kind: 'mavlink' });
+      return;
+    }
+    this.#ingest('mavlink', r.fields);
   }
 
-  // Event text from the Foxeer firmware over LoRa or ELRS. Each is sent ~3
+  // Event text from the Foxeer firmware over LoRa. Each is sent ~3
   // times for reliability, so repeats (same seq) are dropped. Command ACK /
   // REFUSED events close out the matching entry in the command log.
   #radioEvent(kind, e) {
@@ -207,18 +226,19 @@ class GroundHub extends Emitter {
     L.log.push(e.text);
     if (L.log.length > 50) L.log.shift();
     if (e.code === 12 || e.code === 13) {
-      const entry = this.cmdLog.find((c) => c.via === kind && c.elrsCmd === e.value && c.state === 'sent');
+      const entry = this.cmdLog.find((c) => c.via === kind && c.radioCmd === e.value && c.state === 'sent');
       if (entry) {
         entry.state = e.code === 12 ? 'ACK' : `refused: ${e.text.replace(/^CMD \d+ REFUSED: /, '')}`;
         this.emit('command', entry);
       }
     }
-    this.emit('elrs-event', { ...e, kind, name: EVENT_CODES[e.code] });
+    this.emit('radio-event', { ...e, kind, name: EVENT_CODES[e.code] });
   }
 
   // ---- links ------------------------------------------------------------------
   // The PRS LoRa ground radio talks at 460800 (USB-CDC receivers ignore the rate).
-  async connectSerial(kind, baudRate = kind === 'lora' ? 460800 : 115200) {
+  // ELRS MAVLink mode uses 460800; SiK radios default to 57600.
+  async connectSerial(kind, baudRate = 460800) {
     if (!('serial' in navigator)) throw new Error('Web Serial needs Chrome or Edge');
     const port = await navigator.serial.requestPort();
     await this.disconnect(kind);
@@ -230,9 +250,13 @@ class GroundHub extends Emitter {
         if (p.comment) { L.log.push(p.comment); if (L.log.length > 50) L.log.shift(); return; }
         this.#fromLoraBytes(p.bytes, p.rssi, p.snr);
       })
-      : new SerialLines(port, null, (bytes) => this.crsf.push(bytes));
-    if (kind === 'elrs') this.crsf = new CrsfStream((f) => this.#fromCrsf(f));
-    io.onClose = () => { if (L.io === io) { L.mode = null; L.io = null; this.emit('links'); } };
+      : new SerialLines(port, null, (bytes) => this.mav.push(bytes));
+    if (kind === 'mavlink') {
+      this.mav = new MavParser((m) => this.#fromMav(m));
+      clearInterval(L.hb);
+      L.hb = setInterval(() => L.io?.write(gcsHeartbeat(this.mavSeq++)).catch(() => {}), 1000);
+    }
+    io.onClose = () => { if (L.io === io) { clearInterval(L.hb); L.mode = null; L.io = null; this.emit('links'); } };
     await io.open(baudRate);
     L.io = io;
     L.mode = 'serial';
@@ -259,25 +283,35 @@ class GroundHub extends Emitter {
         const dist = this.state.alt ?? 0;
         this.#fromLoraBytes(fromHex(d.lora.hex), Math.round(-62 - dist / 25 + Math.random() * 3), +(9 - dist / 200).toFixed(1));
       }
-      if (kind === 'elrs') {
-        for (const [k, f] of Object.entries(d.crsf.frames)) {
-          if (counts[k] === f.count) continue;
-          counts[k] = f.count;
-          this.#fromCrsf(fromHex(f.hex));
-        }
-      }
     }, 200);
+    if (kind === 'mavlink') {
+      // The simulated FC's telemetry, sent through the MAVLink encoder and parser.
+      clearInterval(L.timer);
+      const seq = { n: 0 };
+      const parser = new MavParser((m) => this.#fromMav(m));
+      const events = [];
+      this.simUnsub?.();
+      this.simUnsub = fc.on('event', (e) => events.push(e.msg));
+      L.timer = setInterval(() => {
+        const t = fc.telemetry;
+        if (!t) return;
+        for (const f of simMavFrames(t, seq, events.splice(0))) parser.push(f);
+      }, 200);
+    }
     this.emit('links');
   }
 
   #stopSim() {
     for (const L of Object.values(this.links)) if (L.mode === 'sim') { clearInterval(L.timer); L.mode = null; }
+    this.simUnsub?.();
+    this.simUnsub = null;
     this.emit('links');
   }
 
   async disconnect(kind) {
     const L = this.links[kind];
     clearInterval(L.timer);
+    clearInterval(L.hb);
     if (L.io) await L.io.close();
     L.io = null;
     L.mode = null;
@@ -307,11 +341,11 @@ class GroundHub extends Emitter {
   }
 
   // ---- uplink --------------------------------------------------------------------
-  // USB wins when plugged in; then LoRa; then ELRS through the radio bridge.
+  // USB wins when plugged in; then LoRa; then MAVLink.
   uplink() {
     if (fc.connected && !fc.sim) return 'usb';
     if (this.links.lora.mode) return 'lora';
-    if (this.links.elrs.mode === 'serial') return 'elrs';
+    if (this.links.mavlink.mode === 'serial') return 'mavlink';
     if (fc.connected) return 'usb';
     return null;
   }
@@ -321,23 +355,30 @@ class GroundHub extends Emitter {
     const def = GS_COMMANDS.find((c) => c.key === key);
     if (!def) throw new Error('Unknown command');
     const via = this.uplink();
-    if (!via) throw new Error('No uplink: connect the FC over USB, a LoRa receiver, or the radio (ELRS bridge)');
-    if (via === 'elrs' && !def.elrs) throw new Error(`${def.label} is not available over ELRS`);
+    if (!via) throw new Error('No uplink: connect the FC over USB, the LoRa ground radio, or a MAVLink radio');
+    const mav = via === 'mavlink' ? mavCommand(def, arg) : null;
+    if (via === 'mavlink' && !mav) throw new Error(`${def.label} is not available over MAVLink`);
     if (via === 'lora' && this.links.lora.mode === 'sim' && def.lora === false) throw new Error(`${def.label} is not available over LoRa`);
     const entry = { at: Date.now(), label: label || def.label + (def.arg ? ` ${arg + 1}` : ''), via, seq: (this.cmdSeq = (this.cmdSeq + 1) & 0xff) };
-    const radioArg = def.arg ? arg : def.elrs?.arg;   // commands with an argument pass it through
-    if (via === 'elrs') {
-      // CRSF MSP_WRITE frame; the radio bridge pushes it to the ELRS module and
-      // the firmware answers with a CMD ACK / REFUSED event on the downlink.
-      entry.elrsCmd = def.elrs.cmd;
-      await this.links.elrs.io.write(buildCommandFrame({ cmd: def.elrs.cmd, arg: radioArg, seq: entry.seq }));
+    const radioArg = def.arg ? arg : def.radio?.arg;   // commands with an argument pass it through
+    if (via === 'mavlink') {
+      // COMMAND_LONG, resent with confirmation+1 until the COMMAND_ACK arrives.
+      const io = this.links.mavlink.io;
+      entry.mavCmd = mav.command;
+      let tries = 0;
+      await io.write(commandLong(mav, { seq: this.mavSeq++ }));
       entry.state = 'sent';
+      entry.retry = setInterval(() => {
+        if (entry.state !== 'sent') return clearInterval(entry.retry);
+        if (++tries > 3) { clearInterval(entry.retry); entry.state = 'no answer'; this.emit('command', entry); return; }
+        io.write(commandLong(mav, { seq: this.mavSeq++, confirmation: tries })).catch(() => {});
+      }, 1500);
     } else if (via === 'lora' && this.links.lora.mode === 'serial') {
       // The ground radio repeats it in the rocket's listen windows until the
       // FC's ACK / REFUSED event comes back down.
-      if (!def.elrs) throw new Error(`${def.label} is not available on this firmware`);
-      entry.elrsCmd = def.elrs.cmd;
-      const frame = buildCommandFrame({ cmd: def.elrs.cmd, arg: radioArg, seq: entry.seq });
+      if (!def.radio) throw new Error(`${def.label} is not available on this firmware`);
+      entry.radioCmd = def.radio.cmd;
+      const frame = buildCommandFrame({ cmd: def.radio.cmd, arg: radioArg, seq: entry.seq });
       await this.links.lora.io.write(`TX:${toHex(frame).replace(/ /g, '')}\n`);
       entry.state = 'sent';
     } else {

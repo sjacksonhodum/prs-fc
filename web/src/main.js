@@ -72,8 +72,11 @@ document.getElementById('app').append(h('div', { class: 'app' }, header, nav, ma
 
 async function save() {
   try {
-    await fc.save();
+    const r = await fc.save();
     toast('Configuration saved', 'ok');
+    if (r?.reboot && !fc.sim && (await confirmDialog({ title: 'Reboot the flight computer?', body: 'The UART, radio link or OSD canvas changes take effect after a reboot. The configurator reconnects by itself if auto-reconnect is on.', confirm: 'Reboot now' }))) {
+      await fc.reboot(false).catch(() => {});
+    }
   } catch (e) {
     toast(`Save failed: ${e.message}`, 'error');
   }
@@ -162,8 +165,7 @@ document.addEventListener('prs-theme', () => {
 function readOnlyNotice() {
   return h('div', { class: 'notice', style: { marginBottom: '12px' } }, icon('warn'),
     h('span', h('b', `${fc.info?.boardLabel || 'Foxeer H743'} firmware: `),
-      'settings are compiled in (firmware/include/config.h), so changes made here are not saved to the board. ',
-      'Live data, commands, logs and the CLI work. The power board channels (Power tab) are saved to the FC. Pyro deployment, servos and VTX control are not implemented in this firmware.'));
+      'this page\'s settings are not adjustable in the firmware yet, so changes here are not saved to the board. Locked fields are greyed out. Live data and commands work.'));
 }
 
 // Welcome
@@ -294,7 +296,7 @@ function updateSavebar() {
   if (!fc.readOnly) fill(savebarText, 'Unsaved changes in ', h('b', [...fc.dirty].join(', ')));
   else fill(savebarText,
     savable.length ? ['Unsaved changes in ', h('b', savable.join(', ')), '. '] : '',
-    local.length ? ['Changed here only (', h('b', local.join(', ')), '): this firmware takes those from firmware/include/config.h.'] : '');
+    local.length ? ['Changed here only (', h('b', local.join(', ')), '): not adjustable in this firmware.'] : '');
 }
 
 window.addEventListener('beforeunload', (e) => {

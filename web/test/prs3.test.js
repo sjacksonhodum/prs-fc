@@ -61,7 +61,7 @@ test('ELRS status and event frames decode', () => {
   assert.equal(ev.text, 'APOGEE 1534M T+14.2S');
 });
 
-test('CRSF stream from the radio bridge yields ground-station fields', () => {
+test('CRSF-framed stream from the LoRa radio yields ground-station fields', () => {
   const out = [];
   const s = new CrsfStream((f) => out.push(crsfToFields(f)));
   s.push(new Uint8Array([0x00, 0x13, ...bytes(FAST), ...bytes(STATUS).subarray(0, 10)]));
@@ -161,17 +161,3 @@ test('status frame io byte: recording + power board outputs', () => {
   assert.equal(legacy.lat, 37.5551234);
 });
 
-test('2-byte CRSF baro frame from the Foxeer firmware decodes (it used to throw and drop the ELRS link)', () => {
-  // link.cpp S_BARO: decimetres + 10000, no vertical speed. 0x2715 = 10005 -> 0.5 m
-  const out = [];
-  const s = new CrsfStream((f) => out.push(crsfToFields(f)));
-  const payload = [0x27, 0x15];
-  let c = crc8(0, 0x09);
-  for (const b of payload) c = crc8(c, b);
-  s.push(new Uint8Array([0xc8, 0x04, 0x09, ...payload, c]));
-  s.push(bytes(FAST));
-  assert.equal(out.length, 2, 'the stream keeps going after the baro frame');
-  assert.equal(out[0].alt, 0.5);
-  assert.equal(out[0].vspeed, undefined);
-  assert.equal(out[1].alt, 1534.12);
-});

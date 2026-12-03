@@ -53,3 +53,36 @@ test('message table is complete', () => {
   assert.equal(payloadLength(MSGS[20]), 20, 'PARAM_REQUEST_READ');
   assert.equal(payloadLength(MSGS[22]), 25, 'PARAM_VALUE');
 });
+
+test('rocket over MAVLink: sim frames -> ground-station fields, commands -> COMMAND_LONG', async () => {
+  const { simMavFrames, mavToFields, mavCommand, commandLong } = await import('../src/shared/mavrocket.js');
+  const { GS_COMMANDS } = await import('../src/shared/lora.js');
+  const t = { t: 5000, phase: 3, flags: 1, q: [1, 0, 0, 0], vbat: 16.2, cpu: 12, lat: 37.5551234, lon: -122.1234567, gpsAlt: 120, alt: 812.5, vspeed: 61.3, fix: 3, hdop: 0.9, sats: 14, maxAlt: 812.5 };
+  const fields = {};
+  const events = [];
+  const p = new MavParser((m) => {
+    const r = mavToFields(m);
+    if (r?.fields) Object.assign(fields, r.fields);
+    if (r?.event) events.push(r.event.text);
+  });
+  for (const f of simMavFrames(t, { n: 0 }, ['LAUNCH! 9.8G'])) p.push(f);
+  assert.equal(p.errors, 0);
+  assert.equal(fields.phase, 3, 'COAST');
+  assert.equal(fields.armed, true);
+  assert.equal(fields.alt, 812.5);
+  assert.ok(Math.abs(fields.vspeed - 61.3) < 0.01);
+  assert.ok(Math.abs(fields.lat - t.lat) < 1e-7);
+  assert.deepEqual([fields.sats, fields.fix, fields.maxAlt], [14, 3, 812.5]);
+  assert.ok(Math.abs(fields.vbat - 16.2) < 1e-3);
+  assert.deepEqual(events, ['LAUNCH! 9.8G']);
+  // Every radio command has a MAVLink equivalent; the frames parse.
+  for (const c of GS_COMMANDS.filter((x) => x.radio)) {
+    const m = mavCommand(c, c.key === 'output' ? 3 | 0x100 : 0);
+    assert.ok(m, `${c.key} over MAVLink`);
+    let got;
+    new MavParser((x) => { got = x; }).push(commandLong(m, { seq: 1 }));
+    assert.equal(got.fields.command, m.command);
+  }
+  const out = mavCommand(GS_COMMANDS.find((c) => c.key === 'output'), 3 | 0x100);
+  assert.deepEqual(out.params.slice(0, 2), [2, 1], 'output 3 on = relay 2 on');
+});

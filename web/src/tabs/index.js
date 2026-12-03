@@ -29,7 +29,7 @@ ports.section = ['ports', 'board'];
 blackbox.title = 'Logging setup';
 
 const preflight = composite({ id: 'preflight', title: 'Pre-flight', icon: 'checklist', subs: [['checklist', 'Checklist', checklist], ['setup', 'Board setup', setup]] });
-const link = composite({ id: 'link', title: 'Link', icon: 'receiver', subs: [['receiver', 'Receiver', receiver], ['telemetry', 'Telemetry', telemetry]] });
+const link = composite({ id: 'link', title: 'Link', icon: 'receiver', subs: [['receiver', 'Radio', receiver], ['telemetry', 'Telemetry', telemetry]] });
 const sensors = composite({ id: 'sensors', title: 'Sensors', icon: 'imu', subs: [['imu', 'IMU', imu], ['baro', 'Barometer', baro], ['gps', 'GPS', gps]] });
 const hardware = composite({ id: 'hardware', title: 'Ports & modules', icon: 'ports', subs: [['modules', 'Modules', modules], ['ports', 'Ports & buses', ports]] });
 const outputs = composite({ id: 'outputs', title: 'Outputs', icon: 'led', subs: [['servos', 'Servos', servos], ['leds', 'LEDs', leds], ['beeper', 'Beeper', beeper]] });

@@ -1,5 +1,5 @@
 // Ground station: a widget grid you can rearrange, fed by the ground hub
-// (USB, LoRa receiver or ELRS radio mirror). Works without an FC connected.
+// (USB, the LoRa ground radio or a MAVLink radio). Works without an FC connected.
 import { h, text, fill } from '../ui/dom.js';
 import { button, select } from '../ui/components.js';
 import { pageHeader } from '../ui/page.js';
@@ -53,7 +53,7 @@ export default {
 
     // ---- header ---------------------------------------------------------------
     const srcChips = h('div', { class: 'gs-srcs' });
-    const paintSrc = () => fill(srcChips, [['usb', 'USB'], ['lora', 'LoRa'], ['elrs', 'ELRS']].map(([k, l]) => {
+    const paintSrc = () => fill(srcChips, [['usb', 'USB'], ['lora', 'LoRa'], ['mavlink', 'MAVLink']].map(([k, l]) => {
       const up = gs.linkUp(k);
       const age = k === 'usb' ? 0 : gs.links[k].lastAt ? performance.now() - gs.links[k].lastAt : Infinity;
       return h('span', { class: ['gs-chip', up && (age < 3000 ? 'ok' : 'warn')], title: up ? `${l} connected` : `${l} not connected` }, h('span', { class: 'dot' }), l);

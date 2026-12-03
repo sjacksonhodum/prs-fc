@@ -281,7 +281,8 @@ export class FcClient extends Emitter {
       const data = keys ? Object.fromEntries(keys.map((k) => [k, this.config[section][k]])) : this.config[section];
       await this.request(CMD.CONFIG_SET, encodeJSON({ section, data }), { json: true });
     }
-    await this.request(CMD.CONFIG_SAVE, null, { json: true });
+    const saved = await this.request(CMD.CONFIG_SAVE, null, { json: true });
+    this.rebootRequired = !!saved?.reboot;
     // Read back what the board kept (it fixes pins, trims names), so the UI shows the truth.
     const back = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
     const merged = withDefaults(back);
@@ -290,10 +291,11 @@ export class FcClient extends Emitter {
       this.remote[section] = structuredClone(merged[section]);
       this.dirty.delete(section);
     }
-    if (this.dirty.size) { this.emit('dirty', this.dirty); this.emit('saved'); this.emit('config-reset'); return; }
+    if (this.dirty.size) { this.emit('dirty', this.dirty); this.emit('saved'); this.emit('config-reset'); return { reboot: this.rebootRequired }; }
     this.dirty.clear();
     this.emit('dirty', this.dirty);
     this.emit('saved');
+    return { reboot: this.rebootRequired };
   }
 
   // Save one section even if nothing changed here (e.g. the first time the

@@ -48,6 +48,7 @@ export default {
       h('div', { class: 'fields' },
         field('Protocol', select({ path: `${g}.protocol`, options: [['ubx', 'u-blox UBX'], ['nmea', 'NMEA']] })),
         field('Auto-configure module', toggle({ path: `${g}.autoConfig` }), { help: 'Sets baud, rate, constellations and dynamic model on every boot (UBX only).' }),
+        field('Baud rate', select({ path: `${g}.baud`, options: [9600, 19200, 38400, 57600, 115200, 230400].map((b) => [b, String(b)]) }), { help: 'The FC also scans the common rates, so an unconfigured module is still found. Applies after a reboot.' }),
         field('Update rate', select({ path: `${g}.rateHz`, options: [[1, '1 Hz'], [5, '5 Hz'], [10, '10 Hz'], [18, '18 Hz']] })),
         field('Dynamic model', select({ path: `${g}.dynamicModel`, options: [['airborne4g', 'Airborne < 4 g'], ['airborne2g', 'Airborne < 2 g'], ['portable', 'Portable']] }), { help: 'Use Airborne 4 g. Consumer modules also stop reporting above 515 m/s or 50 km (CoCom).' }),
         field('Constellations', h('div', { class: 'row' }, [['gps', 'GPS'], ['galileo', 'Galileo'], ['glonass', 'GLONASS'], ['beidou', 'BeiDou'], ['sbas', 'SBAS']].map(([k, l]) => toggle({ path: `${g}.constellations.${k}`, label: l })))),

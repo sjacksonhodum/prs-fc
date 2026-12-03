@@ -9,7 +9,11 @@ import { logFieldsFor, encodeHeader, encodeSample, encodeEvent, encodePhase } fr
 import { tiltDeg } from '../shared/osd.js';
 import { qRotate } from '../shared/quat.js';
 import { Rocket, SITE, G, pressureAt, MOTORS } from './physics.js';
-import { CRSF_FRAMES, buildCrsf, toHex } from '../shared/crsf.js';
+import { toHex } from '../shared/hex.js';
+import { simMavFrames } from '../shared/mavrocket.js';
+import { MSGS } from '../shared/mavlink.js';
+
+const MAV_NAMES = Object.fromEntries(Object.entries(MSGS).map(([id, m]) => [id, m.name.toLowerCase()]));
 import { buildLora, loraAirtimeMs } from '../shared/lora.js';
 import { bytesToGlyph, fontChecksum, GLYPH_PX } from '../shared/osdfont.js';
 
@@ -85,7 +89,7 @@ export class FcSim {
     this.osdProfile = null;
     this.osdOverride = null;
     this.servo = { out: new Array(8).fill(0), test: {}, hold: {}, fired: new Set(), sweep: {} };
-    this.downlink = { crsf: { frames: {}, next: 0, rr: 0 }, lora: { count: 0, next: 0, seq: 0, hex: '', times: [], last: 0 } };
+    this.downlink = { link: { frames: {}, next: 0, seq: { n: 0 }, tx: 0 }, lora: { count: 0, next: 0, seq: 0, hex: '', times: [], last: 0 } };
     this.eventQueue = [];
     this.emit('boot', {}, 'System booted');
   }
@@ -747,7 +751,7 @@ export class FcSim {
     this.s.current = this.config.power.currentSensor ? current : 0;
 
     // Link
-    const rxOn = this.config.ports.uarts.some((u) => u.function === 'serialrx');
+    const rxOn = this.config.ports.uarts.some((u) => u.function === 'mavlink' || u.function === 'lora');
     if (rxOn && !f.rxFail) {
       const d = Math.hypot(...r.pos) + 3;
       this.s.rssi = Math.round(-42 - 22 * Math.log10(d) + 1.2 * gauss());
@@ -1191,34 +1195,40 @@ export class FcSim {
     this.servo.out = out;
   }
 
-  // ---- downlink (CRSF telemetry to the RX, LoRa to the ground) -------------------
+  // ---- downlink (the radio link: MAVLink or the LoRa 'P' packet) --------------------
+
+  #linkMode() {
+    return this.config.ports.uarts.some((u) => u.function === 'mavlink') ? 'mavlink' : 'lora';
+  }
 
   #downlinkTick() {
     const tc = this.config.telemetry;
     let cached;
     const T = () => (cached ||= this.#telemetryDecoded());
-    // CRSF: one frame per telemetry slot, round robin over enabled frames
-    const rxUart = this.config.ports.uarts.some((u) => u.function === 'serialrx');
-    const c = this.downlink.crsf;
-    const kinds = Object.keys(CRSF_FRAMES).filter((k) => tc.crsf.frames[k]);
-    c.slotHz = this.#crsfSlotHz();
-    if (tc.crsf.enabled && rxUart && !this.link.lost && kinds.length && this.now >= c.next) {
-      c.next = this.now + 1000 / c.slotHz;
-      const kind = kinds[c.rr++ % kinds.length];
-      const bytes = buildCrsf(kind, T(), { capacityMah: this.config.power.capacityMah });
-      const f = (c.frames[kind] ||= { count: 0, times: [] });
+    const note = (kind, hex) => {
+      const f = (this.downlink.link.frames[kind] ||= { count: 0, times: [] });
       f.count++;
       f.last = this.now;
-      f.hex = toHex(bytes);
+      f.hex = hex;
       f.times.push(this.now);
       if (f.times.length > 200) f.times.shift();
+      this.downlink.link.tx++;
+    };
+    // MAVLink: the firmware's message set, 5 times a second
+    const L = this.downlink.link;
+    if (this.#linkMode() === 'mavlink' && !this.link.lost && this.now >= L.next) {
+      L.next = this.now + 200;
+      for (const bytes of simMavFrames(T(), L.seq)) {
+        const id = bytes[0] === 0xfd ? bytes[7] | (bytes[8] << 8) : bytes[5];
+        note(MAV_NAMES[id] || `msg_${id}`, toHex(bytes));
+      }
     }
     // LoRa
     const l = this.downlink.lora;
     const lc = tc.lora;
     const loraUart = this.config.ports.uarts.some((u) => u.function === 'lora');
     const rate = this.phase === PHASE.LANDED ? lc.landedRateHz : lc.rateHz;
-    if (lc.enabled && loraUart && rate > 0 && this.now >= l.next) {
+    if (loraUart && rate > 0 && this.now >= l.next) {
       l.next = this.now + 1000 / rate;
       const bytes = buildLora(lc, T(), l.seq++);
       l.count++;
@@ -1228,23 +1238,24 @@ export class FcSim {
       l.airtimeMs = loraAirtimeMs(lc, bytes.length);
       l.times.push(this.now);
       if (l.times.length > 100) l.times.shift();
+      if (this.#linkMode() === 'lora') note('packet', l.hex);
     }
-  }
-
-  #crsfSlotHz() {
-    const pkt = parseInt(['0', '25', '50', '100', '150', '200', '250', '333', '500', '250', '500', '1000', '1000'][this.s.lq ? 6 : 0], 10);
-    return Math.max(1, pkt / Math.max(2, this.config.telemetry.crsf.ratio));
   }
 
   #downlinkStatus() {
     const rate = (times) => times.filter((x) => this.now - x < 2000).length / 2;
-    const c = this.downlink.crsf;
+    const L = this.downlink.link;
     const frames = {};
-    for (const [k, f] of Object.entries(c.frames)) frames[k] = { count: f.count, rateHz: rate(f.times), ageMs: this.now - f.last, hex: f.hex };
+    for (const [k, f] of Object.entries(L.frames)) frames[k] = { count: f.count, rateHz: rate(f.times), ageMs: this.now - f.last, hex: f.hex };
     const l = this.downlink.lora;
+    const mode = this.#linkMode();
+    const u = this.config.ports.uarts.find((x) => x.function === mode);
     return {
-      crsf: { enabled: this.config.telemetry.crsf.enabled, slotHz: this.#crsfSlotHz(), linkUp: !this.link.lost, frames },
-      lora: { enabled: this.config.telemetry.lora.enabled, count: l.count, rateHz: rate(l.times), ageMs: l.last ? this.now - l.last : null, hex: l.hex, bytes: l.bytes, airtimeMs: l.airtimeMs },
+      link: {
+        mode, pads: u ? `UART${u.id}` : 'no UART', baud: u?.baud, radioAgeMs: 0, linkUp: !this.link.lost,
+        bytesPerSec: mode === 'mavlink' ? this.config.telemetry.mavlink.bytesPerSec : 400, txFrames: L.tx, crcErrors: 0, frames,
+      },
+      lora: { enabled: !!u, count: l.count, rateHz: rate(l.times), ageMs: l.last ? this.now - l.last : null, hex: l.hex, bytes: l.bytes, airtimeMs: l.airtimeMs },
     };
   }
 
@@ -1284,7 +1295,7 @@ export class FcSim {
     put(SENSOR.BARO, true, !f.baroFail, true);
     put(SENSOR.MAG, cfg.board.sensors.mag.type !== 'none', !f.magFail, true);
     put(SENSOR.GPS, uart('gps'), this.gps.present, this.gps.fix >= 3);
-    put(SENSOR.RX, uart('serialrx'), true, !this.link.lost);
+    put(SENSOR.RX, uart('mavlink') || uart('lora'), true, !this.link.lost);
     put(SENSOR.OSD, cfg.osd.enabled, cfg.osd.mode === 'analog' || uart('displayport'), true);
     put(SENSOR.LOG, cfg.blackbox.enabled, true, this.#logUsed() < this.#flashTotal());
     const pyros = cfg.recovery.pyro.filter((p) => p.enabled);

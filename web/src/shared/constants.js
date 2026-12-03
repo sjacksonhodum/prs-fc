@@ -73,14 +73,13 @@ export const RF_MODES = ['--', '25Hz', '50Hz', '100Hz', '150Hz', '200Hz', '250Hz
 export const UART_FUNCTIONS = [
   { id: 'none', label: 'Disabled' },
   { id: 'msp', label: 'MSP (configurator)' },
-  { id: 'serialrx', label: 'Serial RX (CRSF / ELRS)' },
   { id: 'gps', label: 'GPS' },
   { id: 'vtx_smartaudio', label: 'VTX SmartAudio' },
   { id: 'vtx_tramp', label: 'VTX IRC Tramp' },
   { id: 'displayport', label: 'MSP DisplayPort (digital OSD)' },
   { id: 'runcam', label: 'RunCam device protocol' },
-  { id: 'mavlink', label: 'MAVLink telemetry radio' },
-  { id: 'lora', label: 'LoRa telemetry' },
+  { id: 'lora', label: 'PRS LoRa radio' },
+  { id: 'mavlink', label: 'MAVLink radio (ELRS MAVLink mode, SiK)' },
 ];
 
 export const BAUD_RATES = [4800, 9600, 19200, 38400, 57600, 115200, 230400, 420000, 460800, 921600];
@@ -105,7 +104,7 @@ export const BOARD_TARGETS = {
     sensors: { imu: { type: 'MPU6000', bus: 'SPI2' }, baro: { type: 'DPS310', bus: 'I2C1' }, osd: 'MSP DisplayPort' },
     // ELRS receiver on the DJI plug (UART7), air unit MSP on T2/R2, GPS on T6/R6.
     // Firmware: RX_UART / OSD_UART in firmware/include/config.h.
-    uartDefaults: { 1: 'none', 2: 'displayport', 3: 'none', 6: 'gps', 7: 'serialrx' },
+    uartDefaults: { 1: 'none', 2: 'displayport', 3: 'none', 6: 'gps', 7: 'lora' },
     uartPads: { 1: 'T1/R1 (PA9/PA10)', 2: 'T2/R2 (PA2/PA3)', 3: 'T3/R3 (PB10/PB11)', 6: 'T6/R6 (PC6/PC7)', 7: 'DJI plug T7/R7 (PE8/PE7)' },
     pins: [],
     motorPads: [['M1', 'PB4', 'TIM3 CH1'], ['M2', 'PB5', 'TIM3 CH2'], ['M3', 'PB0', 'TIM3 CH3'], ['M4', 'PB1', 'TIM3 CH4'], ['M5', 'PD12', 'TIM4 CH1'], ['M6', 'PD13', 'TIM4 CH2'], ['M7', 'PC8', 'TIM8 CH3'], ['M8', 'PC9', 'TIM8 CH4']],

@@ -4,7 +4,18 @@ import { h, fill } from './dom.js';
 import { icon } from './icons.js';
 import { fc } from '../core/fc.js';
 
+// On real firmware, fields it can't change are shown but locked.
+export function lockedPath(path) {
+  if (!path || !fc.connected || fc.sim || !fc.readOnly) return false;
+  const [section, key] = path.split('.');
+  if (!fc.canWrite(section)) return true;
+  const keys = fc.info?.writableKeys?.[section];
+  return !!keys && !keys.includes(key);
+}
+const LOCKED_TITLE = 'Not adjustable in this firmware';
+
 function bindValue(opts) {
+  if (lockedPath(opts.path)) opts.disabled = true;
   const get = () => (opts.path ? fc.get(opts.path) : opts.value);
   const set = (v) => {
     if (opts.path) fc.set(opts.path, v);
@@ -35,7 +46,7 @@ export function number(opts) {
   const { get, set } = bindValue(opts);
   const input = h('input', {
     type: 'number', class: 'input input-num', step: opts.step ?? 1, min: opts.min, max: opts.max,
-    value: opts.scale ? get() / opts.scale : get(), disabled: opts.disabled,
+    value: opts.scale ? get() / opts.scale : get(), disabled: opts.disabled, title: lockedPath(opts.path) ? LOCKED_TITLE : undefined,
   });
   input.addEventListener('change', () => {
     let v = Number(input.value);
@@ -50,7 +61,7 @@ export function number(opts) {
 
 export function textInput(opts) {
   const { get, set } = bindValue(opts);
-  const input = h('input', { type: 'text', class: 'input', value: get() ?? '', maxlength: opts.max, placeholder: opts.placeholder, spellcheck: false });
+  const input = h('input', { type: 'text', class: 'input', value: get() ?? '', maxlength: opts.max, placeholder: opts.placeholder, spellcheck: false, disabled: opts.disabled, title: lockedPath(opts.path) ? LOCKED_TITLE : undefined });
   input.addEventListener('change', () => set(opts.upper ? input.value.toUpperCase() : input.value));
   if (opts.mono) input.classList.add('mono');
   return input;
@@ -60,7 +71,7 @@ export function select(opts) {
   const { get, set } = bindValue(opts);
   const cur = get();
   const options = opts.options.map((o) => (Array.isArray(o) ? o : typeof o === 'object' ? [o.id, o.label] : [o, o]));
-  const el = h('select', { class: 'input select', disabled: opts.disabled },
+  const el = h('select', { class: 'input select', disabled: opts.disabled, title: lockedPath(opts.path) ? LOCKED_TITLE : undefined },
     options.map(([v, l]) => h('option', { value: String(v), selected: String(v) === String(cur) }, l)));
   el.addEventListener('change', () => {
     const raw = options.find(([v]) => String(v) === el.value)[0];
@@ -73,17 +84,17 @@ export function toggle(opts) {
   const { get, set } = bindValue(opts);
   const input = h('input', { type: 'checkbox', checked: !!get(), disabled: opts.disabled });
   input.addEventListener('change', () => set(input.checked));
-  return h('span', { class: 'switch' }, input, h('span', { class: 'switch-track' }), opts.label && h('span', { class: 'switch-label' }, opts.label));
+  return h('span', { class: 'switch', title: lockedPath(opts.path) ? LOCKED_TITLE : undefined }, input, h('span', { class: 'switch-track' }), opts.label && h('span', { class: 'switch-label' }, opts.label));
 }
 
 export function segmented(opts) {
   const { get, set } = bindValue(opts);
-  const wrap = h('div', { class: ['seg', opts.small && 'seg-sm'], role: 'radiogroup' });
+  const wrap = h('div', { class: ['seg', opts.small && 'seg-sm', opts.disabled && 'seg-disabled'], role: 'radiogroup', title: lockedPath(opts.path) ? LOCKED_TITLE : undefined });
   const render = () => {
     fill(wrap, ...opts.options.map((o) => {
       const [v, l] = Array.isArray(o) ? o : [o, o];
       const active = String(get()) === String(v);
-      return h('button', { type: 'button', class: ['seg-btn', active && 'active'], role: 'radio', 'aria-checked': active, onclick: () => { set(v); render(); } }, l);
+      return h('button', { type: 'button', class: ['seg-btn', active && 'active'], role: 'radio', 'aria-checked': active, disabled: opts.disabled, onclick: () => { set(v); render(); } }, l);
     }));
   };
   render();

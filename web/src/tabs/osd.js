@@ -75,6 +75,13 @@ export default {
           } }),
           h('span', { class: 'small muted' }, 'Sends these three profiles and the phase switching to the FC.')));
       }
+      if (fc.info.writableKeys.osd.includes('canvas') && mode() === 'digital') {
+        root.append(h('div', { class: 'row', style: { gap: '8px', margin: '0 0 10px', alignItems: 'center' } },
+          h('span', { class: 'small dim' }, 'DJI canvas'),
+          number({ path: 'osd.canvas.cols', min: 30, max: 60 }), h('span', { class: 'muted' }, '×'), number({ path: 'osd.canvas.rows', min: 13, max: 22 }),
+          toggle({ path: 'osd.canvas.djiHd', label: 'HD (O3 / O4 / WTFOS)' }),
+          h('span', { class: 'tiny muted' }, 'O3 / O4: 53 × 20. WTFOS Vista: 60 × 22. Stock Vista: HD off. Applies after a reboot.')));
+      }
       // One click: the recommended Pad / Flight / Recovery layouts for this firmware, both modes.
       root.append(h('div', { class: 'row', style: { gap: '8px', margin: '0 0 10px' } },
         button('Use recommended layouts', { small: true, onClick: async () => {
