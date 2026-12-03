@@ -1,5 +1,8 @@
 # PRS LoRa radios (Heltec WiFi LoRa 32 V3)
 
+The default radio link. (The FC can use MAVLink instead, for ExpressLRS or SiK radios: see
+[docs/MAVLINK.md](../docs/MAVLINK.md).)
+
 The main link between the rocket and the ground. It uses two Heltec V3 boards, each an ESP32-S3 with an SX1262 radio and a 0.96" OLED:
 
 ```
@@ -11,7 +14,7 @@ The main link between the rocket and the ground. It uses two Heltec V3 boards, e
   - fast: altitude, speed, IMU, attitude, battery
   - status: GPS, maxima, health, pad distance
   - events: launch, apogee, ACKs
-  - These are the same frames ELRS carried, but at about 0.8 kB/s on the default settings instead of 150 B/s.
+  - About 0.8 kB/s on the default settings.
 - **Up:** every radio command the FC has, each confirmed by an ACK: ping, locator beeper, start or stop recording, arm or disarm (launch ready, pad only), zero altitude, logging on or off.
 - **No flight logic runs on the radios.** If a Heltec resets, the FC carries on and the flash log is unaffected.
 

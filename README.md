@@ -3,18 +3,25 @@
 Rocket flight computer firmware for the **Foxeer H743** FPV flight controller, with a
 browser-based configurator and ground station.
 
-**Configurator:** https://sjacksonhodum.github.io/prs-fc/ (Chrome or Edge on desktop)
+**Configurator:** https://sjacksonhodum.github.io/prs-fc/ (Chrome or Edge on desktop; works
+offline once opened)
 
 ## Features
 
 - Launch, burnout, apogee and landing detection (Kalman filter on baro + IMU)
 - 16 MB flash log: 1 kHz IMU in flight, GPS, baro, power and system state
-- LoRa telemetry and commands through two Heltec V3 boards (tens of km line of sight)
-- ExpressLRS telemetry through an EdgeTX radio as an alternative link
-- OSD for DJI O3/O4/Vista (MSP DisplayPort) and analog (on-board AT7456E), with pad/flight/recovery profiles
-- Five switched outputs through the PRS power board, with "on while recording" control
-- Configurator: live sensors, ground station with map and video, log viewer (CSV/JSON/KML export),
-  OSD and font editor, CLI, and a firmware flasher for the FC and both radios
+- Radio link, either:
+  - **LoRa** through two Heltec V3 boards: telemetry and commands, tens of km line of sight
+  - **MAVLink** for ExpressLRS (MAVLink mode) and SiK / RFD900 radios, also readable by
+    QGroundControl and Mission Planner
+- OSD for DJI O3/O4/Vista (MSP DisplayPort) and analog (on-board AT7456E), with pad / flight /
+  recovery profiles
+- SmartAudio VTX control with a Betaflight-style VTX table
+- Five switched outputs through the PRS power board, with "on while recording"
+- Settings changed from the configurator and saved on the board, no rebuild needed
+- Configurator: live sensors, ground station with map, video and a range test, log viewer
+  with flight replay, OSD and font editor, CLI, firmware flasher for the FC and both radios
+  with update notices
 - Built-in simulator: every tab works against a simulated rocket, no hardware needed
 
 ## Supported boards
@@ -25,40 +32,50 @@ browser-based configurator and ground station.
 | Other STM32H7 flight controllers | Planned next |
 | STM32F7 / F4 flight controllers | Planned |
 
-More boards will be added. To ask for one, use **Request a board** in the configurator or
-open a [board request](https://github.com/sjacksonhodum/prs-fc/issues/new?template=board-request.yml).
+To ask for a board, use **Request a board** in the configurator or open a
+[board request](https://github.com/sjacksonhodum/prs-fc/issues/new?template=board-request.yml).
 To port the firmware yourself, see [docs/PORTING.md](docs/PORTING.md).
 
 ## Getting started
 
 1. Wire the board: [docs/SETUP.md](docs/SETUP.md)
-2. Open the configurator, go to **Firmware flasher**, and flash the flight computer
-   (hold BOOT while plugging in the first time).
-3. Flash the two LoRa radios from the same tab: [lora/README.md](lora/README.md)
+2. Open the configurator, **Firmware flasher**, and flash the flight computer (hold BOOT while
+   plugging in the first time).
+3. Set up the radio link: LoRa radios ([lora/README.md](lora/README.md)) or MAVLink
+   ([docs/MAVLINK.md](docs/MAVLINK.md)).
 4. Connect and work through **Pre-flight**.
 
 To look around first, open the configurator and click **Simulator**.
+
+## Documentation
+
+| | |
+|---|---|
+| [SETUP](docs/SETUP.md) | Hardware, wiring, flashing, settings, pre-flight |
+| [GROUND_STATION](docs/GROUND_STATION.md) | Links, rocket control, range test, video |
+| [MAVLINK](docs/MAVLINK.md) | MAVLink messages, commands and parameters |
+| [IO](docs/IO.md) | Pins, DVR trigger, programs |
+| [PROTOCOL](docs/PROTOCOL.md) | The configurator's USB protocol |
+| [PORTING](docs/PORTING.md) | Adding a flight controller |
+| [DEVELOPMENT](docs/DEVELOPMENT.md) | Building, testing, releasing |
+| [CHANGELOG](CHANGELOG.md) | What each version changed |
 
 ## Repository
 
 | Folder | Contents |
 |---|---|
-| [`firmware/`](firmware/) | Foxeer H743 firmware (PlatformIO) |
+| [`firmware/`](firmware/) | Flight controller firmware (PlatformIO) |
 | [`lora/`](lora/) | Heltec V3 rocket and ground radio firmware |
 | [`web/`](web/) | Configurator and ground station (Vite, plain JS) |
-| [`radio/`](radio/) | EdgeTX scripts for the ELRS link |
 | [`stats/`](stats/) | Optional anonymous usage stats (Cloudflare Worker) |
 | [`ground/`](ground/) | Legacy RP2040 + RFM95 ground receiver |
-| [`docs/`](docs/) | Setup, ground station, I/O, protocol and porting docs |
+| [`docs/`](docs/) | Documentation |
 
-## Development
+## Contributing
 
-```sh
-cd web && npm install && npm run dev     # http://localhost:5173
-cd firmware && pio run                   # build the FC firmware
-```
-
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for tests, releases and deployment.
+Bug reports: **Settings › Report a bug** in the configurator, or a
+[GitHub issue](https://github.com/sjacksonhodum/prs-fc/issues/new?template=bug-report.yml).
+Code and board ports: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Safety
 

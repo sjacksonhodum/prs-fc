@@ -30,9 +30,9 @@ buffer takes 64 bytes per millisecond).
 |---|---|
 | `firmware/boards/<board>.json` | PlatformIO board definition (MCU, flash and RAM size, Arduino variant) |
 | `firmware/platformio.ini` | A new `[env:<board>]` with `-DBOARD_<NAME>`. The env name, upper-cased, is the board id everywhere: env `matek_h743` → `MATEK_H743` |
-| `firmware/include/boards/<board>.h` | Pin map: IMU, baro, flash and OSD buses, UARTs, ADC, beeper, LED. Board id, label, MCU, bootloader address, settings sector |
+| `firmware/include/boards/<board>.h` | Pin map: IMU, baro, flash and OSD buses, ADC, beeper, LED. `BOARD_UARTS`: the UARTs users may give to the radio, air unit or SmartAudio, with their pads. Board id, label, MCU, bootloader address, settings sector |
 | `firmware/include/boards/<board>_pads.h` | Motor/LED pads the I/O core may use, and every pin it must never touch |
-| `firmware/include/board.h`, `prs_pins.h` | Add the `#elif defined(BOARD_<NAME>)` lines |
+| `firmware/include/prs_board.h`, `prs_pins.h` | Add the `#elif defined(BOARD_<NAME>)` lines |
 
 MCU-specific parts to check on a non-H7 board:
 
@@ -46,7 +46,7 @@ MCU-specific parts to check on a non-H7 board:
 
 | File | What to set |
 |---|---|
-| `web/src/shared/constants.js` | A `BOARD_TARGETS` entry with the same id as `BOARD_ID`: label, MCU, UARTs, pads, fixed pins |
+| `web/src/shared/constants.js` | A `BOARD_TARGETS` entry with the same id as `BOARD_ID`: label, MCU, UARTs (matching `BOARD_UARTS`), pads, fixed pins |
 
 ## Finding the pins
 
