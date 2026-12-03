@@ -20,6 +20,7 @@ export const PRESETS = {
     L('link', 7, 3, 5, 4), L('control', 7, 7, 5, 11), L('commands', 7, 18, 5, 4), L('recovery', 7, 22, 5, 3), L('gps', 7, 25, 5, 3), L('power', 7, 28, 5, 3), L('events', 0, 22, 7, 3)] },
   video: { label: 'Video', items: [L('video', 0, 0, 8, 7), L('hero', 8, 0, 4, 4), L('link', 8, 4, 4, 3), L('phase', 0, 7, 12, 1), L('alt_chart', 0, 8, 6, 3), L('control', 6, 8, 6, 11), L('commands', 6, 19, 6, 4), L('map', 0, 11, 6, 4)] },
   recovery: { label: 'Recovery', items: [L('map', 0, 0, 8, 7), L('gps', 8, 0, 4, 3), L('link', 8, 3, 4, 4), L('control', 0, 7, 6, 11), L('commands', 0, 18, 6, 4), L('recovery', 6, 7, 6, 3), L('power', 6, 10, 6, 3)] },
+  range: { label: 'Range test', items: [L('range', 0, 0, 7, 5), L('link', 7, 0, 5, 4), L('map', 0, 5, 7, 5), L('gps', 7, 4, 5, 3), L('hero', 0, 10, 12, 2)] },
   bench: { label: 'Bench', items: [L('sim', 0, 0, 5, 4), L('attitude', 5, 0, 7, 4), L('hero', 0, 4, 12, 2), L('alt_chart', 0, 6, 6, 3), L('acc_chart', 6, 6, 6, 3), L('events', 0, 9, 6, 3), L('control', 6, 9, 6, 11), L('commands', 6, 20, 6, 4)] },
 };
 

@@ -11,6 +11,7 @@ import { eventLog } from '../ui/page.js';
 import { PHASES, PHASE_LABEL, FLAG } from '../shared/constants.js';
 import { GS_COMMANDS } from '../shared/lora.js';
 import { mavCommand } from '../shared/mavrocket.js';
+import { rangeWidget } from '../ui/rangewidget.js';
 import { haversine, tiltDeg } from '../shared/osd.js';
 
 const SRC = { usb: 'USB', lora: 'LoRa', mavlink: 'MAVLink' };
@@ -470,6 +471,11 @@ export const WIDGETS = {
   video: {
     title: 'Video', w: 7, h: 5, min: { w: 3, h: 3 }, flush: true,
     render(el, api) { videoWidget(el, api); },
+  },
+
+  range: {
+    title: 'Range test', w: 7, h: 5, min: { w: 4, h: 4 },
+    render(el, api) { rangeWidget(el, api); },
   },
 
   sim: {

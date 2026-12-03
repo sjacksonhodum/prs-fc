@@ -38,3 +38,14 @@ test('replay finds the sample at a time', async () => {
   const ts = [0, 0.1, 0.2, 0.5, 1];
   assert.deepEqual([-1, 0, 0.05, 0.2, 0.3, 0.99, 5].map((x) => indexAt(ts, x)), [0, 0, 0, 2, 2, 3, 4]);
 });
+
+test('range test: LoRa sensitivity and free-space projection', async () => {
+  const { loraSensitivityDbm, projectRangeM, summarize, distanceM } = await import('../src/shared/rangetest.js');
+  assert.ok(Math.abs(loraSensitivityDbm(7, 125) + 124) <= 1, 'SX1262 datasheet: SF7 / 125 kHz ~ -124 dBm');
+  assert.ok(Math.abs(loraSensitivityDbm(12, 125) + 137) <= 1, 'SF12 / 125 kHz ~ -137 dBm');
+  // -80 dBm at 1 km, sensitivity -120, 10 dB margin: 30 dB to spare = x31.6
+  assert.equal(Math.round(projectRangeM(1000, -80, -120, 10)), 31623);
+  assert.ok(Math.abs(distanceM(0, 0, 0, 1) - 111195) < 10, '1° of longitude at the equator');
+  const s = summarize([{ heard: true, dist: 100, rssi: -60 }, { heard: true, dist: 1000, rssi: -80 }, { heard: false, dist: 1100 }], -120);
+  assert.deepEqual([s.samples, s.heard, s.maxDistM, s.lossPct, Math.round(s.projectedM)], [3, 2, 1000, 33, 31623]);
+});
