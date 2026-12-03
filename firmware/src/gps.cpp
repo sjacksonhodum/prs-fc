@@ -1,5 +1,6 @@
 #include "gps.h"
-#include "board.h"
+#include "prs_board.h"
+#include "settings.h"
 #include "config.h"
 #include <string.h>
 #include <stdlib.h>
@@ -7,7 +8,7 @@
 static HardwareSerial ser(GPS_RX_PIN, GPS_TX_PIN);
 static void setBaud(uint32_t b) { ser.end(); ser.begin(b); }
 
-static const uint32_t BAUDS[] = {GPS_BAUD, 115200, 38400, 9600, 57600, 230400};
+static uint32_t BAUDS[] = {GPS_BAUD, 115200, 38400, 9600, 57600, 230400};   // [0] = the configured baud
 static constexpr int NBAUD = sizeof(BAUDS) / sizeof(BAUDS[0]);
 
 enum Phase { SCAN, SWITCHING, CONFIGURED };
@@ -69,12 +70,12 @@ static bool configStep() {
     }
     case 1: valset(0x20110021, 8, 1); return false;                       // M10 dyn model
     case 2: {   // M8: CFG-RATE
-        uint16_t ms = 1000 / GPS_RATE_HZ;
+        uint16_t ms = 1000 / settings::get().gpsRateHz;
         uint8_t r[6] = {(uint8_t)(ms & 0xFF), (uint8_t)(ms >> 8), 1, 0, 1, 0};
         ubxSend(0x06, 0x08, r, 6);
         return false;
     }
-    case 3: valset(0x30210001, 1000 / GPS_RATE_HZ, 2); return false;      // M10 rate
+    case 3: valset(0x30210001, 1000 / settings::get().gpsRateHz, 2); return false;      // M10 rate
     case 4: { uint8_t m[3] = {0x01, 0x07, 1}; ubxSend(0x06, 0x01, m, 3); return false; }  // NAV-PVT on
     case 5: valset(0x20910007, 1, 1); return false;                       // M10 NAV-PVT UART1
     case 6: { uint8_t m[3] = {0xF0, 0x03, 0}; ubxSend(0x06, 0x01, m, 3); return false; }  // GSV off
@@ -252,6 +253,7 @@ static bool nmeaFeed(char c, GpsState& g) {
 namespace gps {
 
 void begin() {
+    BAUDS[0] = settings::boot().gpsBaud;
     ser.begin(BAUDS[0]);
     s_baudIdx = 0;
     s_phase = SCAN;
@@ -273,14 +275,14 @@ void poll(GpsState& g) {
     case SCAN:
         if (s_validInWindow >= 2) {
             g.baud = BAUDS[s_baudIdx];
-            if (GPS_CONFIGURE_UBLOX && g.baud != GPS_BAUD) {
-                sendBaudChange(GPS_BAUD);
+            if (settings::get().gpsUblox && g.baud != BAUDS[0]) {
+                sendBaudChange(BAUDS[0]);
                 delay(20);
-                setBaud(GPS_BAUD);
+                setBaud(BAUDS[0]);
                 s_phase = SWITCHING;
             } else {
                 s_phase = CONFIGURED;
-                s_cfgStep = GPS_CONFIGURE_UBLOX ? 0 : 255;
+                s_cfgStep = settings::get().gpsUblox ? 0 : 255;
             }
             s_phaseMs = now;
             s_validInWindow = 0;
@@ -293,7 +295,7 @@ void poll(GpsState& g) {
         break;
     case SWITCHING:
         if (s_validInWindow >= 2) {
-            g.baud = GPS_BAUD;
+            g.baud = BAUDS[0];
             s_phase = CONFIGURED;
             s_cfgStep = 0;
             s_phaseMs = now;
@@ -318,7 +320,7 @@ void poll(GpsState& g) {
             s_validInWindow = 0;
         }
         // Re-push config every 30 s if no UBX PVT arrives (GPS power-cycled).
-        if (GPS_CONFIGURE_UBLOX && s_cfgStep == 255 && now - s_lastPvtMs > 30000 && now - s_phaseMs > 30000) {
+        if (settings::get().gpsUblox && s_cfgStep == 255 && now - s_lastPvtMs > 30000 && now - s_phaseMs > 30000) {
             s_cfgStep = 0;
             s_phaseMs = now;
         }

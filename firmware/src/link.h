@@ -1,4 +1,5 @@
-// ExpressLRS / CRSF link on USART1: telemetry down, commands up.
+// Radio link on the link UART: the PRS LoRa radio (CRSF-framed telemetry and
+// commands) or MAVLink 2 (mav_link.h). Mode and UART come from the settings.
 #pragma once
 #include <Arduino.h>
 #include "rocket_proto.h"
@@ -6,9 +7,12 @@
 namespace link {
 void begin();
 void poll();                                     // call every loop
+uint8_t mode();                                  // LINK_MODE_LORA / LINK_MODE_MAVLINK
+const char* modeName();                          // "lora" / "mavlink"
+const char* pads();                              // the link UART's pad names
 void queueEvent(const proto::EventMsg& e);       // sent several times for reliability
 // Set by main: command handler
-typedef void (*CommandHandler)(const proto::CommandMsg& c);
+typedef bool (*CommandHandler)(const proto::CommandMsg& c);   // false = refused
 void onCommand(CommandHandler h);
 void setBaud(uint32_t baud);      // runtime change (console 'linkbaud')
 uint32_t baud();

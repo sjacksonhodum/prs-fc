@@ -1,5 +1,5 @@
 #include "system.h"
-#include "board.h"
+#include "prs_board.h"
 #include "rocket_proto.h"
 #include <IWatchdog.h>
 #include <string.h>

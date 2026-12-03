@@ -58,6 +58,9 @@ struct FlightEvent {
 class FlightComputer {
 public:
     void begin(const FlightConfig& cfg);
+    // New thresholds without resetting the state (on the ground).
+    void setConfig(const FlightConfig& cfg) { cfg_ = cfg; }
+    const FlightConfig& config() const { return cfg_; }
 
     // Sensor inputs. acc = specific force in body frame (m/s^2, ~+9.8 up at
     // rest), gyro = rad/s RAW (bias is removed internally).

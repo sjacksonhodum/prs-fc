@@ -5,7 +5,7 @@
 // survives that reset in the RTC backup registers.
 #include <Arduino.h>
 #include <stdarg.h>
-#include "board.h"
+#include "prs_board.h"
 #include "config.h"
 #include "state.h"
 #include "system.h"
@@ -14,6 +14,7 @@
 #include "gps.h"
 #include "power.h"
 #include "beeper.h"
+#include "settings.h"
 #include "flashlog.h"
 #include "logger.h"
 #include "link.h"
@@ -108,7 +109,7 @@ static void drainFlightEvents() {
         switch (ev.code) {
         case EV_CALIBRATED:
             if (R.fc.state() == FlightState::PAD) {
-                if (AUTO_ARM && RC_ARM_CHANNEL == 0) R.armed = true;   // otherwise arming is deliberate
+                if (settings::get().autoArm && !settings::get().armChannel) R.armed = true;   // otherwise arming is deliberate
                 beeper::chirp(2, 80, 100);
             }
             break;
@@ -187,7 +188,7 @@ bool runCommand(const CommandMsg& c, const char* src) {
     return ok;
 }
 
-static void onLinkCommand(const CommandMsg& c) {
+static bool onLinkCommand(const CommandMsg& c) {
     // The ground station retries a command until it sees the ACK. Retries
     // carry the same sequence number: ACK again, but don't execute twice.
     static uint8_t lastSeq = 0xFF, lastCmd = 0;
@@ -195,12 +196,12 @@ static void onLinkCommand(const CommandMsg& c) {
     uint32_t now = millis();
     if (c.cmd != CMD_PING && c.seq == lastSeq && c.cmd == lastCmd && now - lastMs < 5000) {
         postEvent(EV_CMD_ACK, SEV_INFO, c.cmd, "CMD %u OK (DUP)", c.cmd);
-        return;
+        return true;
     }
     lastSeq = c.seq;
     lastCmd = c.cmd;
     lastMs = now;
-    runCommand(c, "RADIO");
+    return runCommand(c, "RADIO");
 }
 
 // CPU load
@@ -366,11 +367,12 @@ static void servicePadAndGps() {
 static void serviceRcSwitches() {
     uint32_t now = millis();
     if (now - R.link.lastRcMs > 1000) return;
-    if (RC_ARM_CHANNEL >= 1 && RC_ARM_CHANNEL <= 16) {
+    const uint8_t armCh = settings::get().armChannel, findCh = settings::get().findMeChannel;
+    if (armCh >= 1 && armCh <= 16) {
         // Arms on the switch's off->on edge, and only after the switch has been
         // seen OFF since boot: a switch left on can't arm the moment the link comes up.
         static bool seenOff = false;
-        bool on = R.link.rc[RC_ARM_CHANNEL - 1] > 1700;
+        bool on = R.link.rc[armCh - 1] > 1700;
         if (!on) seenOff = true;
         bool allowed = on ? (seenOff && R.fc.state() == FlightState::PAD) : !R.fc.inFlight();
         if (on != s_rcArmPrev && allowed && on != R.armed) {
@@ -379,7 +381,7 @@ static void serviceRcSwitches() {
         }
         s_rcArmPrev = on;
     }
-    if (RC_FINDME_CHANNEL >= 1 && RC_FINDME_CHANNEL <= 16 && R.link.rc[RC_FINDME_CHANNEL - 1] > 1700) R.findMe = true;
+    if (findCh >= 1 && findCh <= 16 && R.link.rc[findCh - 1] > 1700) R.findMe = true;
 }
 
 static void serviceSnapshot() {
@@ -420,9 +422,9 @@ void setup() {
     beeper::begin();
     Serial.begin(115200);                  // USB CDC (doesn't block without a host)
 
+    settings::begin();                     // saved settings, before anything reads them
     FlightConfig fcfg;
-    fcfg.launchAccelG = LAUNCH_ACCEL_G;
-    fcfg.apogeeLockoutMs = APOGEE_LOCKOUT_MS;
+    settings::flightConfig(fcfg);
     R.fc.begin(fcfg);
 
     R.imuOk = imu::begin();
@@ -474,6 +476,15 @@ void setup() {
 void loop() {
     uint32_t t0 = micros();
     uint32_t now = millis();
+
+    // Detection thresholds changed from the configurator: apply on the ground.
+    static uint32_t settingsGen = settings::generation();
+    if (settingsGen != settings::generation() && !R.fc.inFlight()) {
+        settingsGen = settings::generation();
+        FlightConfig fcfg = R.fc.config();
+        settings::flightConfig(fcfg);
+        R.fc.setConfig(fcfg);
+    }
 
     serviceImu(t0);
     serviceBaro();

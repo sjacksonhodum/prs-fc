@@ -7,8 +7,10 @@
 #include "pdb.h"
 #include "io_core.h"
 #include "osd.h"
+#include "settings.h"
 
-static constexpr uint32_t PRE_N = (LOG_PRETRIGGER_MS * LOG_RATE_FLIGHT_HZ) / 1000 + 1;
+// Sized for the longest pre-launch history at the IMU rate; the settings can ask for less.
+static constexpr uint32_t PRE_N = (LOG_PRETRIGGER_MS * IMU_RATE_HZ) / 1000 + 1;
 static uint8_t s_pre[PRE_N][64];
 static uint32_t s_preHead = 0, s_preCount = 0;
 static uint8_t s_seq = 0;
@@ -39,7 +41,7 @@ static void logSystem(uint32_t now, bool flight) {
     s.imu_hz = sat_u16(R.imuHz);
     s.loop_hz = R.loopHz;
     s.errors = R.errorCount;
-    s.snr_db = R.link.downSnr;
+    s.snr_db = R.link.snr;
     s.flash_pct = flashlog::usedPercent();
     uint8_t rec[64];
     logrec::encodeSystem(s, s_seq++, rec);
@@ -117,7 +119,7 @@ void poll() {
     // most LOG_RATE_FLIGHT_HZ.
     uint32_t nowUs = micros();
     if (R.imuSamples == s_lastImu && nowUs - s_lastSampleUs < 100000) return;   // (no IMU: still 10 Hz)
-    if (nowUs - s_lastSampleUs < 1000000UL / LOG_RATE_FLIGHT_HZ - 50) return;
+    if (nowUs - s_lastSampleUs < 1000000UL / settings::get().logRateFlightHz - 50) return;
     s_lastImu = R.imuSamples;
     s_lastSampleUs = nowUs;
     uint32_t now = millis();
@@ -140,8 +142,9 @@ void poll() {
         if (s_highRate) { s_highRate = false; flashlog::flush(); }
         memcpy(s_pre[s_preHead], rec, 64);
         s_preHead = (s_preHead + 1) % PRE_N;
-        if (s_preCount < PRE_N) s_preCount++;
-        if (now - s_lastSlowMs >= 1000 / LOG_RATE_PAD_HZ) {
+        uint32_t keep = min(PRE_N, (uint32_t)settings::get().logPreMs * settings::get().logRateFlightHz / 1000 + 1);
+        if (s_preCount < keep) s_preCount++;
+        if (now - s_lastSlowMs >= 1000u / settings::get().logRatePadHz) {
             s_lastSlowMs = now;
             flashlog::append(rec);
         }

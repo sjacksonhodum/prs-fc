@@ -1,5 +1,6 @@
 #include "power.h"
-#include "board.h"
+#include "prs_board.h"
+#include "settings.h"
 #include "config.h"
 #include "stm32yyxx_ll_adc.h"
 
@@ -43,7 +44,7 @@ void poll(PowerState& p) {
         if (t > -40 && t < 150) R.mcuTempC = isnan(R.mcuTempC) ? t : R.mcuTempC + (t - R.mcuTempC) * 0.3f;
     }
 
-    float v = analogRead(VBAT_ADC_PIN) * (3.3f / 4095.0f) * VBAT_SCALE;
+    float v = analogRead(VBAT_ADC_PIN) * (3.3f / 4095.0f) * (settings::get().vbatScale10 / 10.0f);
 #if PDB_ENABLED
     float iv = CURRENT_OFFSET_V;   // the Curr pin drives power-board CH2: no current sensing
 #else
@@ -62,7 +63,7 @@ void poll(PowerState& p) {
     // Cell count. Below 5 V there is no pack (USB only: the input reads ~4 V
     // through the board), so don't guess. A pack plugged in after USB, or a
     // different pack, is picked up once its voltage has been steady for 1.5 s.
-    if (BATTERY_CELLS > 0) p.cells = BATTERY_CELLS;
+    if (settings::get().cells > 0) p.cells = settings::get().cells;
     else if (p.vbat < 4.5f) { p.cells = 0; s_cellDetectMs = now + 1500; }
     else if (p.vbat > 5.0f) {
         uint8_t n = (uint8_t)((p.vbat / 4.35f) + 0.999f);   // ceil: 4.35 V = a full LiHV cell
@@ -73,12 +74,13 @@ void poll(PowerState& p) {
         } else s_candidate = n;
     }
     // Low battery: sustained 5 s below threshold (ignores sag spikes).
-    if (p.cells > 0 && p.vbat / p.cells < CELL_LOW_V) {
+    const float lowV = settings::get().cellLowV;
+    if (p.cells > 0 && p.vbat / p.cells < lowV) {
         if (s_lowSinceMs == 0) s_lowSinceMs = now;
         if (now - s_lowSinceMs > 5000) p.low = true;
     } else {
         s_lowSinceMs = 0;
-        if (p.cells > 0 && p.vbat / p.cells > CELL_LOW_V + 0.15f) p.low = false;
+        if (p.cells > 0 && p.vbat / p.cells > lowV + 0.15f) p.low = false;
     }
 }
 

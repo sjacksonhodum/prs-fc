@@ -7,8 +7,9 @@
 #include "gps.h"
 #include "osd.h"
 #include "link.h"
-#include "board.h"
+#include "prs_board.h"
 #include "version.h"
+#include "settings.h"
 #include "system.h"
 #include "config.h"
 #include "io_core.h"
@@ -47,18 +48,21 @@ static void printStatus() {
     OUT.printf("BATT %.2f V  %uS  %.2f A  %.0f mAh  low=%d\r\n", R.power.vbat, R.power.cells, R.power.current,
                   R.power.mah, R.power.low);
     OUT.printf("LINK mode=%s baud %lu  rx raw %lu B  good frames %lu\r\n",
-                  LINK_MODE == LINK_MODE_LORA ? "LORA" : LINK_MODE == LINK_MODE_AIRPORT ? "AIRPORT" : "CRSF", (unsigned long)link::baud(),
+                  link::mode() == LINK_MODE_MAVLINK ? "MAVLINK" : "LORA", (unsigned long)link::baud(),
                   (unsigned long)link::rawRxBytes(), (unsigned long)link::goodFrames());
     OUT.printf("     last frame %ld ms ago  LQ %u RSSI %d  tx %lu B  crc err %lu\r\n",
                   R.link.lastFrameMs ? (long)(now - R.link.lastFrameMs) : -1L, R.link.lq, R.link.rssiDbm,
                   (unsigned long)R.link.txBytes, (unsigned long)R.link.crcErrors);
-    if (LINK_MODE == LINK_MODE_LORA)
+    if (link::mode() == LINK_MODE_LORA)
         OUT.printf("     LoRa radio %s  budget %lu B/s\r\n",
                    R.link.lastRadioMs && now - R.link.lastRadioMs < 2000 ? "OK" : "NOT HEARD (check wiring / Heltec firmware)",
                    (unsigned long)link::rate());
-    OUT.printf("     uplink   LQ %3u%%  RSSI %4d dBm  SNR %3d   (TX -> rocket)\r\n", R.link.lq, R.link.rssiDbm, R.link.snr);
-    OUT.printf("     downlink LQ %3u%%  RSSI %4d dBm  SNR %3d   (rocket -> TX)   rf mode %u  tx power idx %u\r\n",
-                  R.link.downLq, R.link.downRssiDbm, R.link.downSnr, R.link.rfMode, R.link.txPower);
+    else
+        OUT.printf("     radio status %s  budget %lu B/s  RC %s\r\n",
+                   R.link.lastRadioMs && now - R.link.lastRadioMs < 3000 ? "OK" : "none (radio sends no RADIO_STATUS)",
+                   (unsigned long)link::rate(), R.link.lastRcMs && now - R.link.lastRcMs < 2000 ? "OK" : "none");
+    OUT.printf("     uplink RSSI %4d dBm  SNR %3d   downlink RSSI %4d dBm\r\n", R.link.rssiDbm, R.link.snr, R.link.downRssiDbm);
+    if (settings::needsReboot()) OUT.print("     settings changed: reboot to apply the UART / link changes\r\n");
     OUT.printf("OSD  air unit linked=%d\r\n", osd::linked());
     OUT.printf("LOG  ok=%d jedec %06lX  %lu/%lu records (%u%%)  queued %lu dropped %lu erasing=%d\r\n",
                   flashlog::ok(), (unsigned long)flashlog::jedecId(), (unsigned long)flashlog::usedRecords(),
@@ -174,6 +178,7 @@ static void exec(char* l) {
             }
         };
         auto check = [&](const char* who, int uart) {
+            if (!uart) return;
             PinMapUart m = mapFor(uart);
             int pins[2] = {m.tx, m.rx};
             for (int i = 0; i < 2; i++) {
@@ -184,14 +189,17 @@ static void exec(char* l) {
                            modes[mode], (unsigned long)af, (mode == 2 && af == 7) ? "OK" : "WRONG - not on the UART!");
             }
         };
-        OUT.printf("%s on %s,  OSD on %s\r\n", LINK_MODE == LINK_MODE_LORA ? "LoRa radio" : "receiver", CRSF_PAD_NAMES, OSD_PAD_NAMES);
-        check("receiver", RX_UART);
-        check("air unit", OSD_UART);
+        const Settings& cfg = settings::boot();
+        const BoardUart* ou = boardUart(cfg.osdUart);
+        OUT.printf("%s on %s,  OSD on %s\r\n", link::modeName(), link::pads(), ou ? ou->pads : "none");
+        check("radio", cfg.linkUart);
+        check("air unit", cfg.osdUart);
+        check("SmartAudio", cfg.vtxUart);
     }
     else if (!strcmp(l, "linkbaud")) {
         long b = atol(arg);
         if (b >= 9600 && b <= 2000000) { link::setBaud(b); OUT.printf("link baud now %ld (until reboot)\r\n", b); }
-        else OUT.printf("link baud is %lu. usage: linkbaud 420000|460800\r\n", (unsigned long)link::baud());
+        else OUT.printf("link baud is %lu. usage: linkbaud 57600|230400|460800\r\n", (unsigned long)link::baud());
     }
     else if (!strcmp(l, "erase")) {
         if (strcmp(arg, "YES")) { OUT.print("type: erase YES\r\n"); return; }

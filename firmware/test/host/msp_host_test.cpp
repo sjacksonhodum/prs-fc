@@ -3,6 +3,11 @@
 // prints every reply as "<label> <hex>" for check_msp.mjs, which decodes them
 // with the web configurator's own parsers.
 #include <Arduino.h>
+#include <map>
+#include "config.h"
+#include "settings.h"
+#include "mav_link.h"
+#include "mavlink.h"
 #include "state.h"
 #include "system.h"
 #include "imu.h"
@@ -32,9 +37,14 @@ GPIO_TypeDef g_gpioB, g_gpioC, g_gpioE;
 namespace sys { void watchdogKick() {} }
 // in-memory settings store for src/pdb.cpp
 namespace store {
-static std::string s_blob;
-size_t load(uint32_t, void* out, size_t cap) { size_t n = std::min(cap, s_blob.size()); memcpy(out, s_blob.data(), n); return n; }
-bool save(uint32_t, const void* d, size_t n) { s_blob.assign((const char*)d, n); return true; }
+static std::map<uint32_t, std::string> s_blobs;
+size_t load(uint32_t kind, void* out, size_t cap) {
+  const std::string& b = s_blobs[kind];
+  size_t n = std::min(cap, b.size());
+  memcpy(out, b.data(), n);
+  return n;
+}
+bool save(uint32_t kind, const void* d, size_t n) { s_blobs[kind].assign((const char*)d, n); return true; }
 }
 // OSD settings stub (osd.cpp needs the UART + SPI hardware)
 namespace osd {
@@ -55,6 +65,10 @@ bool save() { return true; }
 bool writeFontChar(uint8_t, const uint8_t*) { s_fontWrites++; return true; }
 }
 namespace link {
+uint8_t mode() { return LINK_MODE_LORA; }
+const char* modeName() { return "lora"; }
+uint32_t baud() { return 230400; }
+const char* pads() { return "T7/R7 = DJI plug (UART7 PE8/PE7)"; }
 // Radio passthrough stub: an echoing radio that answers "# OK <what it got>"
 static std::string s_ptSent;
 size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
@@ -148,7 +162,8 @@ static void send(const char* label, uint16_t cmd, const uint8_t* p, size_t n) {
 static void sendText(const char* label, uint16_t cmd, const char* s) { send(label, cmd, (const uint8_t*)s, strlen(s)); }
 
 int main() {
-    // A board sitting on the pad with a GPS fix and a live ELRS link.
+    settings::begin();
+    // A board sitting on the pad with a GPS fix and a live radio link.
     R.imuOk = R.baroOk = R.flashOk = true;
     R.gps.present = R.gps.fix = true;
     R.gps.fixType = 3;
@@ -191,7 +206,7 @@ int main() {
     printf("ran_cmd %d\n", s_lastCmd);
     sendText("cmd_gpio", 0x5020, "{\"cmd\":\"gpio\",\"id\":1,\"state\":\"on\"}");
     sendText("cmd_vtx", 0x5020, "{\"cmd\":\"vtx\",\"mode\":\"pit\"}");
-    sendText("config_set", 0x5011, "{\"section\":\"board\",\"data\":{}}");
+    sendText("config_set", 0x5011, "{\"section\":\"board\",\"data\":{\"name\":\"my rocket\"}}");
     sendText("cli", 0x5040, "version");
     sendText("radio_pt", 0x5070, "@PRS CFG?\n");
     sendText("cfg_set_power", 0x5011, "{\"section\":\"power\",\"data\":{\"cells\":4,\"rails\":[{\"id\":2,\"name\":\"Nose cam \\\"A\\\"\",\"short\":\"NCAMX\",\"boot\":\"off\",\"record\":true,\"pin\":\"PA0\"},{\"id\":1,\"name\":\"VTX\",\"boot\":\"on\",\"record\":false}]}}");
@@ -200,7 +215,15 @@ int main() {
     sendText("config_power", 0x5010, "power");
     sendText("cmd_rail", 0x5020, "{\"cmd\":\"rail\",\"rail\":4,\"state\":\"on\"}");
     printf("ran_cmd %d\n", s_lastCmd);
-    sendText("cfg_set_other", 0x5011, "{\"section\":\"flight\",\"data\":{}}");
+    sendText("cfg_set_other", 0x5011, "{\"section\":\"servos\",\"data\":{}}");
+    sendText("cfg_flight", 0x5011, "{\"section\":\"flight\",\"data\":{\"launchAccelG\":3.5,\"launchHoldMs\":120,\"autoArm\":false}}");
+    sendText("cfg_flight_bad", 0x5011, "{\"section\":\"flight\",\"data\":{\"launchAccelG\":50}}");
+    sendText("cfg_ports", 0x5011, "{\"section\":\"ports\",\"data\":{\"uarts\":[{\"id\":1,\"function\":\"mavlink\",\"baud\":460800},{\"id\":2,\"function\":\"displayport\"},{\"id\":3,\"function\":\"vtx_smartaudio\"},{\"id\":7,\"function\":\"none\"}]}}");
+    sendText("cfg_ports_clash", 0x5011, "{\"section\":\"ports\",\"data\":{\"uarts\":[{\"id\":2,\"function\":\"lora\"},{\"id\":3,\"function\":\"displayport\"},{\"id\":3,\"function\":\"vtx_smartaudio\"}]}}");
+    sendText("config_after", 0x5010, "");
+    sendText("info_after", 0x5001, "");
+    sendText("cfg_defaults", 0x5013, "");
+    sendText("config_defaults", 0x5010, "");
     sendText("cfg_set_osd", 0x5011, "{\"section\":\"osd\",\"data\":{\"mode\":\"analog\",\"analogSystem\":\"NTSC\",\"units\":\"metric\"}}");
     sendText("config_osd", 0x5010, "osd");
     // OSD profiles from the configurator: Pad / Flight / Recovery, switched by phase
@@ -241,5 +264,60 @@ int main() {
     const uint8_t bad[] = {'$', 'X', '<', 0, 0x01, 0x50, 0, 0, 0x00};
     for (uint8_t b : bad) msphost::feed(b, true);
     printf("badcrc %zu\n", Serial.out.size());
+
+    // MAVLink link (src/mav_link.cpp): ground station frames in, replies out.
+    {
+        static int ranCmd = -1, ranArg = -1, ranKey = -1;
+        mavlink_link::begin([](const proto::CommandMsg& c) {
+            ranCmd = c.cmd; ranArg = c.arg; ranKey = c.key;
+            return c.cmd == proto::CMD_ARM || c.cmd == proto::CMD_ERASE_LOG;
+        });
+        uint8_t f[mav::MAX_FRAME];
+        uint8_t seq = 0;
+        auto feed = [&](size_t n) { for (size_t i = 0; i < n; i++) mavlink_link::rx(f[i], s_now); };
+        mav::Heartbeat gh{}; gh.type = mav::TYPE_GCS; gh.autopilot = mav::AUTOPILOT_INVALID; gh.mavlink_version = 3;
+        feed(mav::pack(f, seq++, 255, 190, gh));
+        mav::CommandLong arm{}; arm.target_system = 1; arm.target_component = 1; arm.command = mav::CMD_COMPONENT_ARM_DISARM; arm.param1 = 1;
+        feed(mav::pack(f, seq++, 255, 190, arm));
+        printf("mav_ran %d %d %d\n", ranCmd, ranArg, ranKey);
+        arm.confirmation = 1;                                // a retry: ACKed again, not run again
+        ranCmd = -1;
+        feed(mav::pack(f, seq++, 255, 190, arm));
+        printf("mav_retry %d\n", ranCmd);
+        mav::CommandLong erase{}; erase.target_system = 1; erase.command = mav::CMD_USER_2; erase.param1 = proto::DANGER_KEY;
+        feed(mav::pack(f, seq++, 255, 190, erase));
+        printf("mav_erase %d %d\n", ranCmd, ranKey);
+        mav::CommandLong other{}; other.target_system = 7; other.command = mav::CMD_COMPONENT_ARM_DISARM; other.param1 = 0;
+        ranCmd = -1;
+        feed(mav::pack(f, seq++, 255, 190, other));         // for another vehicle: ignored
+        printf("mav_other %d\n", ranCmd);
+        mav::CommandLong req{}; req.target_system = 1; req.command = mav::CMD_REQUEST_MESSAGE; req.param1 = mav::AutopilotVersion::ID;
+        feed(mav::pack(f, seq++, 255, 190, req));
+        mav::ParamRequestList pl{}; pl.target_system = 1;
+        feed(mav::pack(f, seq++, 255, 190, pl));
+        mav::ParamSet ps{}; ps.target_system = 1; strncpy(ps.param_id, "LAUNCH_ACC_G", 16); ps.param_value = 4.0f; ps.param_type = mav::PARAM_REAL32;
+        feed(mav::pack(f, seq++, 255, 190, ps));
+        mav::ParamSet bad{}; bad.target_system = 1; strncpy(bad.param_id, "LAUNCH_ACC_G", 16); bad.param_value = 99.0f;
+        feed(mav::pack(f, seq++, 255, 190, bad));
+        printf("mav_setting %.2f\n", settings::get().launchAccelG);
+        mav::MissionRequestList ml{}; ml.target_system = 1;
+        feed(mav::pack(f, seq++, 255, 190, ml));
+        mav::RcChannelsOverride rc{}; rc.target_system = 1; rc.chan5_raw = 1900; rc.chan6_raw = UINT16_MAX;
+        feed(mav::pack(f, seq++, 255, 190, rc));
+        printf("mav_rc %u %u\n", R.link.rc[4], R.link.rc[5]);
+        mav::RadioStatus rs{}; rs.rssi = 70; rs.remrssi = 75; rs.txbuf = 20;
+        feed(mav::pack(f, seq++, 51, 68, rs));
+        printf("mav_scale %.2f %d\n", mavlink_link::budgetScale(), R.link.rssiDbm);
+        proto::EventMsg ev{}; ev.severity = proto::SEV_INFO; strcpy(ev.text, "APOGEE 1163M");
+        mavlink_link::queueEvent(ev);
+        printf("mav_out ");
+        for (int i = 0; i < 80; i++) {
+            const char* kind;
+            size_t n = mavlink_link::next(f, sizeof f, 1000, s_now, kind);
+            for (size_t k = 0; k < n; k++) printf("%02x", f[k]);
+            s_now += 30;
+        }
+        printf("\n");
+    }
     return 0;
 }

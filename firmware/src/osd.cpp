@@ -3,7 +3,7 @@
 #include "settings_store.h"
 #include "json_util.h"
 #include "osd.h"
-#include "board.h"
+#include "prs_board.h"
 #include "config.h"
 #include "msp.h"
 #include "dji_osd.h"
@@ -12,11 +12,24 @@
 #include "bytes.h"
 #include "flashlog.h"
 #include "io_core.h"
+#include "settings.h"
 #include <string.h>
 
 using namespace proto;
 
-static HardwareSerial ser(OSD_RX_PIN, OSD_TX_PIN);
+// The air unit's UART comes from the settings; without one, writes go nowhere.
+class NullSerial : public Stream {
+ public:
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  size_t write(uint8_t) override { return 1; }
+  size_t write(const uint8_t*, size_t n) override { return n; }
+  int availableForWrite() override { return 1024; }
+};
+static NullSerial s_null;
+static Stream* s_port = &s_null;
+#define ser (*s_port)
 static OsdCanvas acanvas;                       // analog overlay, 30 x 16 / 13
 static uint32_t s_lastAnalogMs = 0;
 struct OsdSaved { uint8_t version, mode, system, metric; };   // mode 0 digital, 1 analog
@@ -72,7 +85,7 @@ static void fillOsdData(OsdData& d) {
     d.vbat = R.power.vbat;
     d.current = R.power.current;
     d.cells = R.power.cells;
-    d.cellLowV = CELL_LOW_V;
+    d.cellLowV = settings::get().cellLowV;
     d.latE7 = R.gps.latE7;
     d.lonE7 = R.gps.lonE7;
     d.sats = R.gps.sats;
@@ -118,7 +131,7 @@ static void handleRequest(uint8_t cmd, const uint8_t* p, uint8_t len) {
     }
     case msp::OSD_CONFIG: {
         // Element layout for the stock DJI "Custom OSD" (see dji_osd.h)
-        size_t len = djiosd::encodeOsdConfig(b, sizeof b, OSD_METRIC, OSD_DJI_HD);
+        size_t len = djiosd::encodeOsdConfig(b, sizeof b, OSD_METRIC, settings::boot().osdDjiHd);
         reply(cmd, b, len);
         return;
     }
@@ -270,8 +283,13 @@ static void pump() {
 namespace osd {
 
 void begin() {
-    ser.begin(OSD_BAUD);
-    canvas.setSize(OSD_COLS, OSD_ROWS);
+    const Settings& cfg = settings::boot();
+    if (const BoardUart* u = boardUart(cfg.osdUart)) {
+        auto* hs = new HardwareSerial(u->rx, u->tx);
+        hs->begin(OSD_BAUD);
+        s_port = hs;
+    }
+    canvas.setSize(cfg.osdCols, cfg.osdRows);
     memset(s_rowHash, 0, sizeof s_rowHash);
     OsdSaved s;
     if (store::load(OSD_KIND, &s, sizeof s) == sizeof s && s.version == 1) s_set = s;
@@ -374,8 +392,9 @@ void report(Print& out) {
     out.printf("mode %s (saved; change it in the configurator OSD tab), units %s\r\n", s_set.mode ? "ANALOG" : "DIGITAL",
                s_set.metric ? "metric" : "imperial");
     osd_analog::report(out);
-    out.printf("OSD on %s at %lu baud, mode %s, canvas %dx%d\r\n", OSD_PAD_NAMES, (unsigned long)OSD_BAUD,
-               OSD_DJI_HD ? "HD canvas (O3/O4/WTFOS)" : "stock Vista legacy", canvas.cols(), canvas.rows());
+    const BoardUart* u = boardUart(settings::boot().osdUart);
+    out.printf("OSD on %s at %lu baud, mode %s, canvas %dx%d\r\n", u ? u->pads : "no UART", (unsigned long)OSD_BAUD,
+               settings::boot().osdDjiHd ? "HD canvas (O3/O4/WTFOS)" : "stock Vista legacy", canvas.cols(), canvas.rows());
     out.printf("DP options %s, resolution code %u (until reboot: osd options on|off, osd res N)\r\n",
                s_sendOptions ? "on" : "off", dpResolution());
     out.printf("air unit -> FC: %lu bytes, %lu good MSP requests, %lu bad\r\n", (unsigned long)s_rxBytes,

@@ -1,5 +1,5 @@
 #include "link.h"
-#include "board.h"
+#include "prs_board.h"
 #include "config.h"
 #include "crsf.h"
 #include "state.h"
@@ -7,11 +7,15 @@
 #include "flashlog.h"
 #include "io_core.h"
 #include "pdb.h"
+#include "settings.h"
+#include "mav_link.h"
+#include "mavlink.h"
 #include <math.h>
 
 using namespace proto;
 
-static HardwareSerial ser(CRSF_RX_PIN, CRSF_TX_PIN);
+static HardwareSerial* s_ser = nullptr;
+static uint8_t s_mode = LINK_MODE_LORA;
 static crsf::Parser parser;
 static link::CommandHandler s_handler = nullptr;
 static uint32_t s_lastByteUs = 0;
@@ -20,59 +24,70 @@ static float s_budget = 0;
 static uint8_t s_slot = 0;
 static uint8_t s_fastSeq = 0, s_statusSeq = 0;
 static uint32_t s_rawRx = 0;
-static float s_bytesPerSec = LINK_MODE == LINK_MODE_LORA ? LORA_START_BYTES_PER_SEC : TELEMETRY_BYTES_PER_SEC;
+static float s_bytesPerSec = LORA_START_BYTES_PER_SEC;
 static uint32_t s_baud = 0;
 
-// Event repeat queue
+// LoRa event repeat queue (MAVLink sends each event once as STATUSTEXT)
 struct PendingEvent { EventMsg e; uint8_t repeats; uint32_t nextMs; };
 static constexpr int EVQ = 8;
 static PendingEvent s_ev[EVQ];
 
-enum Slot : uint8_t { S_FAST, S_STATUS, S_GPS, S_ATT, S_BATT, S_MODE, S_VARIO, S_BARO };
-// The ELRS link only carries ~150 B/s, so the schedule spends it carefully.
-// In flight: mostly fast frames (altitude, speed, IMU), plus GPS for recovery
-// and the flight-mode / baro-altitude sensors for the radio's own display.
-// Battery, attitude and vario are inside the fast/status frames already.
-static const Slot FLIGHT_SCHED[] = {S_FAST, S_FAST, S_GPS, S_FAST, S_FAST, S_STATUS,
-                                    S_FAST, S_FAST, S_MODE, S_FAST, S_FAST, S_BARO};
-// On the ground: GPS + status matter more (recovery, pad checks).
-static const Slot GROUND_SCHED[] = {S_STATUS, S_GPS, S_FAST, S_MODE, S_BATT, S_STATUS, S_GPS, S_FAST, S_BARO};
-// LoRa carries kB/s and only goes to our own ground station, which reads
-// everything from the fast + status frames: no standard CRSF sensor frames.
+// LoRa schedule: our own ground station reads everything from the fast and
+// status frames, so no other frame types.
+enum Slot : uint8_t { S_FAST, S_STATUS };
 static const Slot LORA_FLIGHT_SCHED[] = {S_FAST, S_FAST, S_FAST, S_STATUS};
 static const Slot LORA_GROUND_SCHED[] = {S_FAST, S_STATUS};
-
 static size_t buildFrame(Slot s, crsf::FrameBuilder& b);
 
 // Per-frame-type downlink statistics for the configurator (DOWNLINK).
-// Index = Slot, plus one for event frames.
-constexpr int K_EVENT = 8, KINDS = 9;
-static const char* const KIND_NAME[KINDS] = {"fast", "status", "gps", "attitude", "battery", "flightmode", "vario", "baro", "event"};
+constexpr int KINDS = 20;
 struct FrameStat {
+    const char* name = nullptr;
     uint32_t count = 0;
     uint32_t times[8] = {0};
     uint8_t ti = 0, len = 0;
-    uint8_t last[crsf::MAX_FRAME];
+    uint8_t last[64];
 };
 static FrameStat s_stat[KINDS];
 
 static bool s_pt = false;
 static uint32_t s_ptMs = 0;
 
-static void noteSent(int kind, const uint8_t* f, size_t n) {
-    FrameStat& st = s_stat[kind];
-    st.count++;
-    st.times[st.ti++ % 8] = millis();
-    st.len = (uint8_t)min(n, sizeof st.last);
-    memcpy(st.last, f, st.len);
+static void noteSent(const char* kind, const uint8_t* f, size_t n) {
+    FrameStat* st = nullptr;
+    for (auto& s : s_stat) {
+        if (s.name == kind || (s.name && !strcmp(s.name, kind))) { st = &s; break; }
+        if (!s.name) { s.name = kind; st = &s; break; }
+    }
+    if (!st) return;
+    st->count++;
+    st->times[st->ti++ % 8] = millis();
+    st->len = (uint8_t)min(n, sizeof st->last);
+    memcpy(st->last, f, st->len);
 }
+
+static bool runFromMavlink(const CommandMsg& c) { return s_handler ? s_handler(c) : false; }
 
 namespace link {
 
 void begin() {
-    s_baud = LINK_MODE == LINK_MODE_LORA ? LORA_BAUD : LINK_MODE == LINK_MODE_AIRPORT ? AIRPORT_BAUD : CRSF_BAUD;
-    ser.begin(s_baud);
+    const Settings& cfg = settings::boot();
+    s_mode = cfg.linkMode;
+    const BoardUart* u = boardUart(cfg.linkUart);
+    if (!u) u = &BOARD_UARTS[0];
+    s_ser = new HardwareSerial(u->rx, u->tx);
+    s_baud = s_mode == LINK_MODE_MAVLINK ? MAVLINK_BAUD : LORA_BAUD;
+    s_bytesPerSec = s_mode == LINK_MODE_MAVLINK ? cfg.telemetryBps : LORA_START_BYTES_PER_SEC;
+    s_ser->begin(s_baud);
     s_lastBudgetMs = millis();
+    mavlink_link::begin(runFromMavlink);
+}
+
+uint8_t mode() { return s_mode; }
+const char* modeName() { return s_mode == LINK_MODE_MAVLINK ? "mavlink" : "lora"; }
+const char* pads() {
+    const BoardUart* u = boardUart(settings::boot().linkUart);
+    return u ? u->pads : "?";
 }
 
 void onCommand(CommandHandler h) { s_handler = h; }
@@ -80,6 +95,7 @@ void onCommand(CommandHandler h) { s_handler = h; }
 bool passthroughActive() { return s_pt; }
 
 size_t passthrough(const uint8_t* in, size_t n, uint8_t* out, size_t cap) {
+    HardwareSerial& ser = *s_ser;
     if (!s_pt) {
         // entering: throw away half-read telemetry traffic from the radio
         while (ser.available()) ser.read();
@@ -99,14 +115,14 @@ static uint8_t s_bridgeEsc = 0;
 
 static void bridgeEnd() {
     s_bridge = false;
-    while (ser.available()) ser.read();
+    while (s_ser->available()) s_ser->read();
     parser.reset();
 }
 
 void bridgeBegin() {
-    while (ser.available()) ser.read();
+    while (s_ser->available()) s_ser->read();
     parser.reset();
-    ser.write('\n');            // end any half-sent telemetry frame for the radio
+    s_ser->write('\n');            // end any half-sent telemetry frame for the radio
     s_bridge = true;
     s_bridgeUsbMs = millis();
     s_bridgeEsc = 0;
@@ -116,6 +132,7 @@ bool bridging() { return s_bridge; }
 
 void bridgePoll() {
     if (!s_bridge) return;
+    HardwareSerial& ser = *s_ser;
     if (R.fc.inFlight() || millis() - s_bridgeUsbMs > 30000) { bridgeEnd(); return; }
     // USB -> radio, only as much as the UART can take right now (never blocks)
     int room = ser.availableForWrite();
@@ -139,7 +156,7 @@ void bridgePoll() {
     if (k) Serial.write(buf, k);
 }
 
-void setBaud(uint32_t baud) { ser.end(); ser.begin(baud); s_baud = baud; parser.reset(); }
+void setBaud(uint32_t baud) { s_ser->end(); s_ser->begin(baud); s_baud = baud; parser.reset(); }
 uint32_t baud() { return s_baud; }
 uint32_t rawRxBytes() { return s_rawRx; }
 void setRate(uint32_t bps) { s_bytesPerSec = bps; }
@@ -153,7 +170,7 @@ bool frameStat(int i, FrameInfo& out) {
     uint32_t now = millis();
     uint8_t n = st.count < 8 ? (uint8_t)st.count : 8;
     uint32_t newest = st.times[(st.ti + 7) % 8], oldest = st.times[(st.ti + 8 - n) % 8];
-    out.name = KIND_NAME[i];
+    out.name = st.name;
     out.count = st.count;
     out.ageMs = now - newest;
     // rate over the last (up to) 8 sends; 0 once it has gone quiet
@@ -164,6 +181,7 @@ bool frameStat(int i, FrameInfo& out) {
 }
 
 void queueEvent(const EventMsg& e) {
+    if (s_mode == LINK_MODE_MAVLINK) { mavlink_link::queueEvent(e); return; }
     int idx = -1;
     for (int i = 0; i < EVQ; i++) if (s_ev[i].repeats == 0) { idx = i; break; }
     if (idx < 0) {   // queue full: replace the one with fewest repeats left
@@ -175,7 +193,7 @@ void queueEvent(const EventMsg& e) {
     s_ev[idx].nextMs = 0;
 }
 
-static void handleFrame() {
+static void handleLoraFrame() {
     uint32_t now = millis();
     const uint8_t* p = parser.payload();
     size_t n = parser.payloadLen();
@@ -199,66 +217,18 @@ static void handleFrame() {
         }
         return;
     }
-    R.link.lastFrameMs = now;
-    switch (parser.type()) {
-    case crsf::T_LINK_STATS: {
-        crsf::LinkStats ls;
-        if (crsf::decodeLinkStats(p, n, ls)) {
-            R.link.lq = ls.upLq;
-            uint8_t rssi = ls.antenna ? ls.upRssi2 : ls.upRssi1;
-            R.link.rssiDbm = (int8_t)(-(int)rssi);
-            R.link.snr = ls.upSnr;
-            R.link.downLq = ls.downLq;
-            R.link.downRssiDbm = (int8_t)(-(int)ls.downRssi);
-            R.link.downSnr = ls.downSnr;
-            R.link.rfMode = ls.rfMode;
-            R.link.txPower = ls.upTxPower;
-            R.link.lastStatsMs = now;
-        }
-        break;
-    }
-    case crsf::T_RC_CHANNELS:
-        if (crsf::decodeRcChannels(p, n, R.link.rc)) R.link.lastRcMs = now;
-        break;
-    case crsf::T_MSP_WRITE:
-    case crsf::T_MSP_REQ: {
+    if (parser.type() == crsf::T_MSP_WRITE || parser.type() == crsf::T_MSP_REQ) {
+        R.link.lastFrameMs = now;
         CommandMsg c;
         if (parseCommandFrame(parser.type(), p, n, c)) {
             R.link.lastCmdMs = now;
             if (s_handler) s_handler(c);
         }
-        break;
-    }
-    default: break;
     }
 }
 
-void poll() {
-    if (s_bridge) return;                          // the USB bridge owns the UART
-    if (s_pt) {
-        if (millis() - s_ptMs < 4000) return;      // radio bytes wait for the configurator
-        s_pt = false;
-        while (ser.available()) ser.read();
-        parser.reset();
-    }
-    uint32_t nowUs = micros();
-    int budget = 512;
-    while (ser.available() && budget--) {
-        uint8_t b = ser.read();
-        s_rawRx++;
-        // >3 ms of silence inside a frame means we lost bytes: resync.
-        if (nowUs - s_lastByteUs > 3000) parser.reset();
-        s_lastByteUs = nowUs;
-        if (parser.feed(b)) handleFrame();
-    }
-    R.link.crcErrors = parser.crcErrors;
-
-    // Telemetry budget
-    uint32_t now = millis();
-    s_budget += (now - s_lastBudgetMs) * (s_bytesPerSec / 1000.0f);
-    s_lastBudgetMs = now;
-    if (s_budget > 128) s_budget = 128;
-
+static void pollLora(uint32_t now) {
+    HardwareSerial& ser = *s_ser;
     crsf::FrameBuilder b;
     size_t n = 0;
 
@@ -277,28 +247,21 @@ void poll() {
         break;
     }
 
-    int kind = K_EVENT;
+    const char* kind = "event";
     if (n == 0) {
         bool flight = R.fc.inFlight();
-        const Slot* sched;
-        size_t len;
-        if (LINK_MODE == LINK_MODE_LORA) {
-            sched = flight ? LORA_FLIGHT_SCHED : LORA_GROUND_SCHED;
-            len = flight ? sizeof(LORA_FLIGHT_SCHED) : sizeof(LORA_GROUND_SCHED);
-        } else {
-            sched = flight ? FLIGHT_SCHED : GROUND_SCHED;
-            len = flight ? sizeof(FLIGHT_SCHED) : sizeof(GROUND_SCHED);
-        }
+        const Slot* sched = flight ? LORA_FLIGHT_SCHED : LORA_GROUND_SCHED;
+        size_t len = flight ? sizeof(LORA_FLIGHT_SCHED) : sizeof(LORA_GROUND_SCHED);
         Slot s = sched[s_slot % len];
         n = buildFrame(s, b);
         if (n == 0) { s_slot++; return; }
         if (s_budget < n || ser.availableForWrite() < (int)n) return;  // try again later
         s_slot++;
-        kind = s;
+        kind = s == S_FAST ? "fast" : "status";
         // Sequence numbers count frames actually transmitted, so the ground
         // station's loss figure measures the radio link, not our scheduler.
         if (s == S_FAST) s_fastSeq++;
-        else if (s == S_STATUS) s_statusSeq++;
+        else s_statusSeq++;
     }
     ser.write(b.data(), n);
     noteSent(kind, b.data(), n);
@@ -307,15 +270,66 @@ void poll() {
     R.link.txFrames++;
 }
 
+static void pollMavlink(uint32_t now) {
+    uint8_t out[mav::MAX_FRAME];
+    const char* kind = "";
+    // A few frames per loop at most; the budget limits the rest.
+    for (int i = 0; i < 4; i++) {
+        int room = s_ser->availableForWrite();
+        size_t n = mavlink_link::next(out, sizeof out, min(s_budget, (float)room), now, kind);
+        if (!n) return;
+        s_ser->write(out, n);
+        noteSent(kind, out, n);
+        s_budget -= n;
+        R.link.txBytes += n;
+        R.link.txFrames++;
+    }
+}
+
+void poll() {
+    if (s_bridge) return;                          // the USB bridge owns the UART
+    HardwareSerial& ser = *s_ser;
+    if (s_pt) {
+        if (millis() - s_ptMs < 4000) return;      // radio bytes wait for the configurator
+        s_pt = false;
+        while (ser.available()) ser.read();
+        parser.reset();
+    }
+    uint32_t nowUs = micros();
+    uint32_t now = millis();
+    int budget = 512;
+    while (ser.available() && budget--) {
+        uint8_t b = ser.read();
+        s_rawRx++;
+        if (s_mode == LINK_MODE_MAVLINK) { mavlink_link::rx(b, now); continue; }
+        // >3 ms of silence inside a frame means we lost bytes: resync.
+        if (nowUs - s_lastByteUs > 3000) parser.reset();
+        s_lastByteUs = nowUs;
+        if (parser.feed(b)) handleLoraFrame();
+    }
+    R.link.crcErrors = s_mode == LINK_MODE_MAVLINK ? mavlink_link::errors() : parser.crcErrors;
+
+    // Telemetry budget
+    float bps = s_bytesPerSec * (s_mode == LINK_MODE_MAVLINK ? mavlink_link::budgetScale() : 1.0f);
+    s_budget += (now - s_lastBudgetMs) * (bps / 1000.0f);
+    s_lastBudgetMs = now;
+    float cap = s_mode == LINK_MODE_MAVLINK ? 300.0f : 128.0f;
+    if (s_budget > cap) s_budget = cap;
+
+    if (s_mode == LINK_MODE_MAVLINK) pollMavlink(now);
+    else pollLora(now);
+}
+
 }  // namespace link
 
-// Frames
+// LoRa frames
 static size_t buildFrame(Slot s, crsf::FrameBuilder& b) {
     const FlightComputer& fc = R.fc;
     const GpsState& g = R.gps;
     uint32_t now = millis();
-    switch (s) {
-    case S_FAST: {
+    uint8_t pl[crsf::MAX_PAYLOAD];
+    size_t pn;
+    if (s == S_FAST) {
         FastTelemetry t{};
         t.seq = s_fastSeq;          // incremented only once actually sent
         t.t_ms = now;
@@ -332,13 +346,8 @@ static size_t buildFrame(Slot s, crsf::FrameBuilder& b) {
         t.vbat_mv = sat_u16(R.power.vbat * 1000);
         t.vacc_mg = sat_i16(fc.vertAccMs2() / 9.80665f * 1000);
         for (int i = 0; i < 4; i++) t.quat[i] = sat_i16(fc.ahrs().q[i] * 10000);
-        uint8_t pl[crsf::MAX_PAYLOAD];
-        size_t pn = encodeFast(t, pl, sizeof pl);
-        b.begin(crsf::T_CUSTOM);
-        b.bytes(pl, pn);
-        return b.finish();
-    }
-    case S_STATUS: {
+        pn = encodeFast(t, pl, sizeof pl);
+    } else {
         StatusTelemetry t{};
         t.seq = s_statusSeq;
         t.t_ms = now;
@@ -367,70 +376,9 @@ static size_t buildFrame(Slot s, crsf::FrameBuilder& b) {
         t.apogee_time_ds = sat_u16(fc.apogeeTimeMs() / 100.0f);
         t.flight_time_ds = sat_u16(fc.flightTimeMs(now) / 100.0f);
         t.io = (io::recording() ? 1 : 0) | (uint8_t)(pdb::mask() << 1);
-        uint8_t pl[crsf::MAX_PAYLOAD];
-        size_t pn = encodeStatus(t, pl, sizeof pl);
-        b.begin(crsf::T_CUSTOM);
-        b.bytes(pl, pn);
-        return b.finish();
+        pn = encodeStatus(t, pl, sizeof pl);
     }
-    case S_GPS: {
-        // Standard CRSF GPS: the handset shows these as GPS / Sats / GSpd /
-        // Hdg / Alt sensors, so you can read coordinates off the radio.
-        if (g.latE7 == 0 && g.lonE7 == 0) return 0;
-        b.begin(crsf::T_GPS);
-        b.i32be(g.latE7);
-        b.i32be(g.lonE7);
-        b.u16be(sat_u16(g.speedCms * 0.36f));          // km/h * 10
-        b.u16be(g.headingCdeg);
-        b.u16be(sat_u16(g.altMslCm / 100.0f + 1000));  // m + 1000
-        b.u8(g.fix ? g.sats : 0);
-        return b.finish();
-    }
-    case S_ATT: {
-        float r, p, y;
-        fc.ahrs().euler(r, p, y);
-        b.begin(crsf::T_ATTITUDE);
-        b.i16be(sat_i16(p * 10000));
-        b.i16be(sat_i16(r * 10000));
-        b.i16be(sat_i16(y * 10000));
-        return b.finish();
-    }
-    case S_BATT: {
-        b.begin(crsf::T_BATTERY);
-        b.u16be(sat_u16(R.power.vbat * 10));
-        b.u16be(sat_u16(R.power.current * 10));
-        b.u24be((uint32_t)R.power.mah);
-        uint8_t pct = 0;
-        if (R.power.cells) {
-            float c = R.power.vbat / R.power.cells;
-            pct = (uint8_t)constrain((c - 3.3f) / (4.2f - 3.3f) * 100, 0, 100);
-        }
-        b.u8(pct);
-        return b.finish();
-    }
-    case S_MODE: {
-        // Flight-mode string: shows on the handset's FM sensor.
-        char m[16];
-        snprintf(m, sizeof m, "%s%s", stateName(fc.state()), R.sim ? "*SIM" : "");
-        b.begin(crsf::T_FLIGHT_MODE);
-        b.cstr(m, 14);
-        return b.finish();
-    }
-    case S_VARIO:
-        b.begin(crsf::T_VARIO);
-        b.i16be(sat_i16(fc.velMs() * 100));            // cm/s
-        return b.finish();
-    case S_BARO: {
-        // CRSF baro altitude: MSB clear = decimetres + 10000 (-1000..2276 m),
-        // MSB set = metres (for higher flights).
-        float h = fc.altM();
-        uint16_t v;
-        if (h < 2276.0f && h > -1000.0f) v = (uint16_t)((h + 1000.0f) * 10.0f);
-        else v = 0x8000 | (uint16_t)constrain(h, 0, 32767);
-        b.begin(crsf::T_BARO_ALT);
-        b.u16be(v);
-        return b.finish();
-    }
-    }
-    return 0;
+    b.begin(crsf::T_CUSTOM);
+    b.bytes(pl, pn);
+    return b.finish();
 }

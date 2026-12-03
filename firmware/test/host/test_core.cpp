@@ -18,6 +18,7 @@
 #include "osd_layout.h"
 #include "geo.h"
 #include "dji_osd.h"
+#include "mavlink.h"
 
 // Gaussian noise that is the same on every platform (std::normal_distribution
 // is implementation-defined, so libc++ and libstdc++ gave different flights).
@@ -509,7 +510,69 @@ static void testGeo() {
     CHECK(fabsf(d - 111195) < 200 && fabsf(b - 90) < 0.1f, "geo %f %f", d, b);
 }
 
+
+// MAVLink: frames must match pymavlink byte for byte (vectors from pymavlink 2.4).
+static std::string hexOf(const uint8_t* p, size_t n) {
+    std::string s;
+    char b[3];
+    for (size_t i = 0; i < n; i++) { snprintf(b, 3, "%02x", p[i]); s += b; }
+    return s;
+}
+static std::vector<uint8_t> unhex(const char* h) {
+    std::vector<uint8_t> v;
+    for (; h[0] && h[1]; h += 2) { unsigned x; sscanf(h, "%2x", &x); v.push_back((uint8_t)x); }
+    return v;
+}
+static void testMavlink() {
+    printf("[mavlink]\n");
+    uint8_t out[mav::MAX_FRAME];
+    mav::Heartbeat hb{};
+    hb.custom_mode = 3; hb.type = mav::TYPE_ROCKET; hb.autopilot = 0; hb.base_mode = 129; hb.system_status = 4; hb.mavlink_version = 3;
+    size_t n = mav::pack(out, 7, 1, 1, hb);
+    CHECK(hexOf(out, n) == "fd0900000701010000000300000009008104035c10", "heartbeat %s", hexOf(out, n).c_str());
+
+    mav::GpsRawInt g{};
+    g.time_usec = 123456789; g.fix_type = 3; g.lat = 375551234; g.lon = -1221234567; g.alt = 12345;
+    g.eph = 120; g.epv = 200; g.vel = 1500; g.cog = 9000; g.satellites_visible = 11;
+    n = mav::pack(out, 8, 1, 1, g);
+    CHECK(hexOf(out, n) == "fd1e000008010118000015cd5b070000000002756216797035b7393000007800c800dc052823030bd005", "gps_raw_int (truncated) %s", hexOf(out, n).c_str());
+
+    mav::Attitude a{};
+    a.time_boot_ms = 5000; a.roll = 0.1f; a.pitch = -0.2f; a.yaw = 1.5f; a.rollspeed = 0.01f; a.pitchspeed = 0.02f; a.yawspeed = -0.03f;
+    n = mav::pack(out, 9, 1, 1, a);
+    CHECK(hexOf(out, n) == "fd1c00000901011e000088130000cdcccc3dcdcc4cbe0000c03f0ad7233c0ad7a33c8fc2f5bca917", "attitude %s", hexOf(out, n).c_str());
+
+    mav::Statustext t{};
+    t.severity = 6;
+    strncpy(t.text, "APOGEE 1163M", sizeof t.text);
+    n = mav::pack(out, 10, 1, 1, t);
+    CHECK(hexOf(out, n) == "fd0d00000a0101fd00000641504f47454520313136334dcb8f", "statustext %s", hexOf(out, n).c_str());
+
+    // Parse what a ground station and an ELRS / SiK radio send.
+    mav::Parser p;
+    auto feed = [&](const char* h) {
+        bool got = false;
+        for (uint8_t b : unhex(h)) got |= p.push(b);
+        return got;
+    };
+    CHECK(feed("fd20000003ffbe4c00000000803f00000000000000000000000000000000000000000000000090010101ac91"), "COMMAND_LONG parsed");
+    auto c = p.frame().as<mav::CommandLong>();
+    CHECK(p.frame().msgid == 76 && p.frame().sysid == 255 && c.command == 400 && c.param1 == 1.0f && c.target_system == 1, "COMMAND_LONG arm fields");
+    CHECK(feed("fd12000004ffbe460000dc05dc05e803dc056c074c04000000000101bb01"), "RC_CHANNELS_OVERRIDE parsed");
+    auto rc = p.frame().as<mav::RcChannelsOverride>();
+    CHECK(rc.chan5_raw == 1900 && rc.chan3_raw == 1000 && rc.chan7_raw == 0, "RC override channels");
+    CHECK(feed("fe090533446d00000200b4aa50281ef034"), "v1 RADIO_STATUS parsed");
+    auto rs = p.frame().as<mav::RadioStatus>();
+    CHECK(!p.frame().v2 && rs.rssi == 180 && rs.remrssi == 170 && rs.txbuf == 80 && rs.rxerrors == 0 && rs.fixed == 2, "RADIO_STATUS fields");
+    // A flipped bit is rejected; noise between frames is skipped.
+    uint32_t e0 = p.errors();
+    CHECK(!feed("fd0900000701010000000300000009008104035c11"), "bad CRC rejected");
+    CHECK(p.errors() == e0 + 1, "bad CRC counted");
+    CHECK(feed("0055aafd0900000701010000000300000009008104035c10"), "resync after noise");
+}
+
 int main() {
+    testMavlink();
     testCrsf();
     testProto();
     testAhrs();

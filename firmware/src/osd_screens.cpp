@@ -1,6 +1,7 @@
 #include "osd_screens.h"
 #include "osd_layout.h"
 #include "osd.h"
+#include "settings.h"
 #include "json_util.h"
 #include "settings_store.h"
 #include "state.h"
@@ -111,7 +112,7 @@ void renderEl(int code, char* b, size_t n) {
   uint32_t now = millis();
   b[0] = 0;
   switch (code) {
-    case E_CRAFT: snprintf(b, n, "%s", CRAFT_NAME); break;
+    case E_CRAFT: snprintf(b, n, "%s", settings::get().craftName); break;
     case E_ARMED: snprintf(b, n, "%s", R.armed ? "ARMED" : "SAFE"); break;
     case E_PHASE: snprintf(b, n, "%s", stateName(fc.state())); break;
     case E_ALT: snprintf(b, n, "ALT %.1f%s", fc.altM() * k, U); break;
