@@ -7,6 +7,7 @@
 #include "config.h"
 #include "settings.h"
 #include "mav_link.h"
+#include "logindex.h"
 #include "mavlink.h"
 #include "state.h"
 #include "system.h"
@@ -95,14 +96,16 @@ bool frameStat(int i, FrameInfo& out) {
 }
 uint16_t Rocket::flags() const { return armed ? proto::F_ARMED : 0; }
 namespace flashlog {
+static uint32_t s_recs = 3;                    // records "written" so far
+bool ok() { return true; }
 uint8_t usedPercent() { return 9; }
-uint32_t usedRecords() { return 3; }
+uint32_t usedRecords() { return s_recs; }
 uint32_t queued() { return 0; }
 uint32_t capacityRecords() { return 16u * 1024 * 1024 / 64; }
 bool full() { return false; }
 bool erasing() { return false; }
 bool readRecord(uint32_t i, uint8_t out[64]) {
-    if (i >= 3) return false;
+    if (i >= s_recs) return false;
     logrec::Sample s{};
     s.t_ms = 1000 + i * 10;
     s.state = 2;
@@ -163,6 +166,7 @@ static void sendText(const char* label, uint16_t cmd, const char* s) { send(labe
 
 int main() {
     settings::begin();
+    logindex::begin();                           // 3 records, no index yet: one log
     // A board sitting on the pad with a GPS fix and a live radio link.
     R.imuOk = R.baroOk = R.flashOk = true;
     R.gps.present = R.gps.fix = true;
@@ -268,6 +272,20 @@ int main() {
     const uint8_t bad[] = {'$', 'X', '<', 0, 0x01, 0x50, 0, 0, 0x00};
     for (uint8_t b : bad) msphost::feed(b, true);
     printf("badcrc %zu\n", Serial.out.size());
+
+    // Separate logs: armed after 100 records, recording 30 records later (same log).
+    flashlog::s_recs = 100;
+    logindex::start(logindex::ARM);
+    flashlog::s_recs = 130;
+    logindex::start(logindex::RECORD);
+    flashlog::s_recs = 250;
+    sendText("loglist_multi", 0x5030, "");
+    {
+        uint8_t rd2[] = {2, 0, 0, 0, 0, 0, 128, 0};   // log 2, offset 0, 2 records
+        send("logread_2", 0x5031, rd2, sizeof rd2);
+        uint8_t rd3[] = {2, 0, 0x80, 0x25, 0, 0, 0, 2}; // log 2, offset 9600 (its end)
+        send("logread_2_end", 0x5031, rd3, sizeof rd3);
+    }
 
     // MAVLink link (src/mav_link.cpp): ground station frames in, replies out.
     {

@@ -83,7 +83,7 @@ assert.deepEqual(dl.link.frames.baro, { count: 42, rateHz: 1.5, ageMs: 120, hex:
 ok('DOWNLINK: per-frame stats with the last frame as hex');
 
 const ll = json('loglist');
-assert.equal(ll.logs.length, 1);
+assert.equal(ll.logs.length, 1, 'a log from before the index is one log');
 assert.equal(ll.logs[0].size, 192);
 const lr = one('logread');
 assert.equal(lr.payload.length, 192, 'reads only the records that exist');
@@ -211,6 +211,18 @@ ok('telemetry stream + EVENT push (JSON escaping)');
 assert.equal(lines.badcrc, '0');
 ok('corrupted request is dropped');
 
+
+// Separate logs (src/logindex.cpp)
+{
+  const ml = json('loglist_multi').logs;
+  assert.deepEqual(ml.map((l) => [l.id, l.name, l.reason, l.size]), [[1, 'LOG001', 'Power-up', 100 * 64], [2, 'LOG002', 'Recording', 150 * 64]],
+    'arming starts a new log; a recording that starts right after stays in it');
+  assert.equal(ml[1].durationS, 1.5, '150 records 10 ms apart');
+  const r2 = parseAnyLog(one('logread_2').payload);
+  assert.equal(r2.time[0], 1000 + 100 * 10, 'log 2 starts at its own first record');
+  assert.equal(one('logread_2_end').payload.length, 0, 'reading past the end of a log returns nothing');
+  ok('logs: power-up / arm / recording each start a log, reads stay inside the log asked for');
+}
 
 // MAVLink link (src/mav_link.cpp), decoded with the configurator's MAVLink parser.
 {

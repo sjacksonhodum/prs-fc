@@ -73,7 +73,7 @@ export default {
         return fill(listHost, panel('On the flight computer', {}, h('p', { class: 'small muted' }, e.message)));
       }
       const tbody = h('tbody', res.logs.slice().reverse().map((l) => h('tr', {},
-        h('td', { class: 'mono' }, l.name),
+        h('td', {}, h('span', { class: 'mono' }, l.name), l.reason && h('div', { class: 'tiny muted' }, l.reason)),
         h('td', l.created ? new Date(l.created).toLocaleString() : '—'),
         h('td', { class: 'n' }, l.durationS != null ? fmt.dur(l.durationS * 1000) : '—'),
         h('td', { class: 'n' }, l.maxAlt != null ? `${l.maxAlt.toFixed(0)} m` : '—'),
@@ -82,8 +82,13 @@ export default {
           button('View', { small: true, onClick: () => fetchLog(l, 'view') }),
           button('', { small: true, icon: 'download', variant: 'ghost', title: 'Download .prslog', onClick: () => fetchLog(l, 'save') }),
           button('', { small: true, icon: 'trash', variant: 'ghost', title: 'Erase', onClick: async () => {
-            const whole = l.format === 'prs3-logrec64';
-            if (!(await confirmDialog({ title: `Erase ${l.name}?`, body: whole ? 'The whole flight log flash is erased (every session). Only works on the pad or after landing.' : 'This log is deleted from the flight computer.', confirm: 'Erase', danger: true }))) return;
+            const whole = res.eraseAll || l.format === 'prs3-logrec64';
+            const n = res.logs.length;
+            if (!(await confirmDialog({
+              title: whole ? `Erase all ${n} log${n === 1 ? '' : 's'}?` : `Erase ${l.name}?`,
+              body: whole ? 'The log flash can only be erased as a whole, so every log on the flight computer is deleted. Download the ones you want first. Only works on the pad or after landing.' : 'This log is deleted from the flight computer.',
+              confirm: whole ? 'Erase all' : 'Erase', danger: true,
+            }))) return;
             try {
               await fc.eraseLog(l.id);
               loadList();
