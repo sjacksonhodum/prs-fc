@@ -44,7 +44,7 @@ Already flashed something else? Find the board's `config.h` in the
 
 ## 2. Flash the generic firmware
 
-In the configurator: **Firmware flasher → Change → Custom STM32F405 board** (pick your MCU),
+In the configurator: **Firmware flasher → Change → Base firmware → Base STM32F405** (pick your MCU),
 then flash as usual. The configurator shows the board's MCU on the Betaflight CLI line:
 `# Betaflight / STM32F405 (S405)`.
 

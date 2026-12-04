@@ -116,7 +116,7 @@ export const BOARD_TARGETS = {
 
 // Generic firmware: one per MCU; the pins come from the board config on the FC
 // (Ports & modules > Board pins). registerBoard() fills these in on connect.
-const GENERIC = (mcu, flash) => ({ label: `Custom ${mcu} board`, mcu, mcuFlashBytes: flash, uarts: [], fixed: true, generic: true,
+const GENERIC = (mcu, flash) => ({ label: `Base ${mcu}`, mcu, mcuFlashBytes: flash, uarts: [], fixed: true, generic: true,
   flashBytes: 16 * 1024 * 1024, sensors: { imu: { type: 'auto', bus: 'SPI' }, baro: { type: 'auto', bus: 'I2C' }, osd: 'MSP DisplayPort' },
   uartDefaults: {}, uartPads: {}, pins: [], motorPads: [], extraPads: [], fixedPins: {} });
 Object.assign(BOARD_TARGETS, {

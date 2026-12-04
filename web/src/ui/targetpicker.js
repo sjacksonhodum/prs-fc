@@ -9,7 +9,7 @@ export function targetPicker({ value, releases = [], community = [], detected, o
   const targets = [
     ...Object.entries(BOARD_TARGETS).filter(([, t]) => !t.generic).map(([id, t]) => ({ id, label: t.label, mcu: t.mcu, tag: 'built in' })),
     ...community.map((c) => ({ id: c.id, label: c.label, mcu: c.mcu, firmware: c.firmware, tag: c.status === 'verified' ? 'verified' : 'community' })),
-    ...Object.entries(BOARD_TARGETS).filter(([, t]) => t.generic).map(([id, t]) => ({ id, label: `Custom ${t.mcu} board`, mcu: t.mcu, tag: 'set up the pins yourself' })),
+    ...Object.entries(BOARD_TARGETS).filter(([, t]) => t.generic).map(([id, t]) => ({ id, label: `Base ${t.mcu}`, mcu: t.mcu, base: true, tag: 'any board with this MCU' })),
   ];
   for (const r of releases) {
     if (r.target.startsWith('HELTEC_') || targets.some((t) => t.id === r.target)) continue;
@@ -32,11 +32,16 @@ export function targetPicker({ value, releases = [], community = [], detected, o
     const q = search.value.trim().toLowerCase().replace(/[\s_-]+/g, '');
     const norm = (s) => (s || '').toLowerCase().replace(/[\s_-]+/g, '');
     const hits = targets.filter((t) => !q || norm(`${t.label} ${t.id} ${t.mcu}`).includes(q));
-    fill(list, hits.length ? hits.map((t) => h('button', {
+    const item = (t) => h('button', {
       type: 'button', role: 'option', class: ['tp-item', t.id === value && 'active'],
       onclick: () => { pop.hidden = true; if (t.id !== value) onChange(t.id); },
     }, h('b', t.label), h('span', { class: 'tiny muted mono' }, [t.id, t.mcu].filter(Boolean).join(' · ')),
-      h('span', { class: 'tiny muted', style: { marginLeft: 'auto' } }, `${t.tag ? `${t.tag} · ` : ''}${hasRelease(t.id) ? 'release' : 'no release yet'}`)))
+      h('span', { class: 'tiny muted', style: { marginLeft: 'auto' } }, `${t.tag ? `${t.tag} · ` : ''}${hasRelease(t.id) ? 'release' : 'no release yet'}`));
+    const boards = hits.filter((t) => !t.base), base = hits.filter((t) => t.base);
+    fill(list, hits.length ? [
+      boards.length && h('div', { class: 'tp-head tiny muted' }, 'Boards'), ...boards.map(item),
+      base.length && h('div', { class: 'tp-head tiny muted' }, 'Base firmware: board not listed? Pick its MCU and set the pins yourself'), ...base.map(item),
+    ].filter(Boolean)
       : [h('div', { class: 'tp-empty small dim' }, 'No board matches. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); pop.hidden = true; openBoardRequest(); } }, 'Request it'))]);
   }
   search.addEventListener('input', render);
