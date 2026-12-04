@@ -27,10 +27,10 @@ The first release. Everything below is new.
 - Calibration no longer waits for the 20 s timeout at the 1 kHz IMU rate
 
 ### Custom boards (STM32F405, F411, F722, F745, H743)
-- Generic firmware for each MCU: flash it, import the pins from Betaflight's `diff all` or a
+- Base firmware for each MCU (its own section in the flasher, with a how-to popup): flash it, import the pins from Betaflight's `diff all` or a
   board's `config.h` on **Ports & modules → Board pins**, save, reboot. No compiling
 - BMP280 / BME280 barometers, and ICM-20602/20689 IMUs alongside the MPU6000 family
-- Board targets: submit a working board from the configurator; merged targets appear in the
+- Board targets: submit a working board from the configurator (it reminds you once the board is set up, showing the pin definitions it will send); merged targets appear in the
   flasher's board search and their pins are applied after flashing
 - Compiled and tested on the PC only so far: bench-test before flying
 

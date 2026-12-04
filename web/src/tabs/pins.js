@@ -4,9 +4,9 @@ import { h, fill, download } from '../ui/dom.js';
 import { panel, field, button, toggle, select } from '../ui/components.js';
 import { pageHeader, notice } from '../ui/page.js';
 import { toast, confirmDialog } from '../ui/toast.js';
-import { parseBetaflight, lintPins, emptyPins, normPin, ALIGNS, MCUS } from '../shared/bfimport.js';
+import { parseBetaflight, lintPins, emptyPins, normPin, ALIGNS } from '../shared/bfimport.js';
 import { BOARD_TARGETS } from '../shared/constants.js';
-import { REPO } from '../ui/boardrequest.js';
+import { targetFile, openSubmit, pinSummary } from '../ui/submitboard.js';
 
 const GROUPS = [
   ['IMU (SPI)', [['imuSck', 'SCK'], ['imuMiso', 'MISO'], ['imuMosi', 'MOSI'], ['imuCs', 'CS']]],
@@ -16,12 +16,7 @@ const GROUPS = [
   ['Other', [['beeper', 'Beeper'], ['led', 'Status LED'], ['vbat', 'Battery ADC'], ['curr', 'Current ADC']]],
 ];
 
-export function targetFile(p, mcu) {
-  return {
-    id: p.id, name: p.name || p.id, mcu, firmware: MCUS[mcu], status: 'community', tested_by: '', notes: '',
-    pins: { ...p, editable: undefined, configured: undefined },
-  };
-}
+export { targetFile };
 
 export default {
   id: 'pins',
@@ -138,9 +133,10 @@ export default {
     const file = () => targetFile(p, mcu);
     const exportBtn = button('Download target file', { onClick: () => download(`${(p.id || 'board').toLowerCase()}.json`, JSON.stringify(file(), null, 2), 'application/json') });
     const submitBtn = button('Submit as target', { onClick: async () => {
-      if (!(await confirmDialog({ title: 'Submit this board?', body: 'Only submit a board you have flown or at least tested on the bench: sensors detected, log flash working, GPS and radio link on their UARTs. A GitHub issue opens with the target file filled in.', confirm: 'Open on GitHub' }))) return;
-      const q = new URLSearchParams({ template: 'board-target.yml', title: `Board target: ${p.name || p.id}`, board: p.name || p.id, mcu, target: JSON.stringify(file(), null, 2) });
-      window.open(`${REPO}/issues/new?${q}`, '_blank', 'noopener');
+      if (!(await confirmDialog({ title: 'Submit this board?', body: h('div', { class: 'stack small' },
+        h('p', { style: { margin: 0 } }, 'Only submit a board you have flown or at least tested on the bench: sensors detected, log flash working, GPS and radio link on their UARTs. A GitHub issue opens with these pin definitions filled in:'),
+        pinSummary(p)), confirm: 'Open on GitHub' }))) return;
+      openSubmit(p, mcu);
     } });
     root.append(
       !editable ? notice('Fixed board: these pins are compiled in. Generic boards edit this page.', 'info') : '',

@@ -1,5 +1,7 @@
 import './styles/app.css';
 import './core/diagnostics.js';
+import { maybePromptSubmit } from './ui/submitboard.js';
+import { communityIds } from './tabs/flasher.js';
 import { h, clear, text, fill } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { toast } from './ui/toast.js';
@@ -262,7 +264,7 @@ fc.on('connected', (info) => {
     }, d));
   }
   mount(state.tab === 'flasher' && !state.auto ? 'preflight' : state.tab || 'preflight');
-  applyPendingBoard(info);
+  applyPendingBoard(info).then(() => maybePromptSubmit(fc, communityIds()));
   loadReleases().then(() => {
     const u = paintUpdate();
     if (u) toast(`Firmware ${shortVersion(u.latest.version)} is available for this board. Click Update in the header.`, 'info', 7000);

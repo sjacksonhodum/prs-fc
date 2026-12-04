@@ -1,4 +1,5 @@
 import { h, text, fmt, fill } from '../ui/dom.js';
+import { baseFirmwareInfo } from '../ui/submitboard.js';
 import { panel, field, select, toggle, button, number, segmented, metric } from '../ui/components.js';
 import { pageHeader, notice } from '../ui/page.js';
 import { toast, confirmDialog } from '../ui/toast.js';
@@ -23,6 +24,8 @@ const DEVICES = {
 const opts = { device: 'fc', target: DEFAULT_TARGET, fullErase: false, verify: true, manual: false, simulated: !('usb' in navigator), espErase: false, espVia: null };
 const images = {};          // per device: { segments | data, name, hash, size }
 let espPort = null;         // the last Heltec port, reused by the settings panel
+
+export const communityIds = () => communityTargets.map((c) => c.id);
 
 // Board targets submitted by the community (targets/*.json, built into targets.json).
 let communityTargets = [];
@@ -169,7 +172,10 @@ function mountFc(root, fc) {
   loadReleases().then((list) => {
     boardField.replaceWith(targetPicker({
       value: opts.target, releases: list, community: communityTargets, detected,
-      onChange: (id) => { opts.target = id; opts.targetPicked = true; delete images.fc; fill(root); mountFc(root, fc); },
+      onChange: (id) => {
+        opts.target = id; opts.targetPicked = true; delete images.fc; fill(root); mountFc(root, fc);
+        if (BOARD_TARGETS[id]?.generic) baseFirmwareInfo(BOARD_TARGETS[id].mcu);
+      },
     }));
   });
 
@@ -260,7 +266,7 @@ function mountFc(root, fc) {
         try { localStorage.setItem('prs.pendingBoard', JSON.stringify(community)); } catch {}
         L(`Connect when it restarts: the configurator applies the ${community.label} pins, then reboots the board once.`);
       } else if (t.generic) {
-        L('This is the generic firmware: connect, then fill in Ports & modules → Board pins (or import them from Betaflight) and save.');
+        L('This is a base firmware: connect, then fill in Ports & modules → Board pins (or import them from Betaflight) and save. Once it works, Submit as target there.');
       }
       toast('Firmware flashed', 'ok');
       report(true);
