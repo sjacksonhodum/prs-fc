@@ -1,6 +1,9 @@
-# Firmware: Foxeer H743
+# Firmware: Foxeer H743 and generic boards
 
-PlatformIO, STM32 Arduino core.
+PlatformIO, STM32 Arduino core. Envs: `foxeer_h743`, plus `generic_f405`, `generic_f411`,
+`generic_f722`, `generic_f745` and `generic_h743`, which take their pin map from a board config
+saved on the FC ([docs/CUSTOM_TARGETS.md](../docs/CUSTOM_TARGETS.md)). The pins below are the
+Foxeer's.
 
 ```sh
 pio run                  # build

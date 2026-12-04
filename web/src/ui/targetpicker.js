@@ -4,13 +4,19 @@ import { h, fill } from './dom.js';
 import { BOARD_TARGETS } from '../shared/constants.js';
 import { openBoardRequest } from './boardrequest.js';
 
-export function targetPicker({ value, releases = [], detected, onChange }) {
-  const targets = Object.entries(BOARD_TARGETS).map(([id, t]) => ({ id, label: t.label, mcu: t.mcu }));
+// community: board targets from targets.json ({ id, label, mcu, firmware, status }).
+export function targetPicker({ value, releases = [], community = [], detected, onChange }) {
+  const targets = [
+    ...Object.entries(BOARD_TARGETS).filter(([, t]) => !t.generic).map(([id, t]) => ({ id, label: t.label, mcu: t.mcu, tag: 'built in' })),
+    ...community.map((c) => ({ id: c.id, label: c.label, mcu: c.mcu, firmware: c.firmware, tag: c.status === 'verified' ? 'verified' : 'community' })),
+    ...Object.entries(BOARD_TARGETS).filter(([, t]) => t.generic).map(([id, t]) => ({ id, label: `Custom ${t.mcu} board`, mcu: t.mcu, tag: 'set up the pins yourself' })),
+  ];
   for (const r of releases) {
     if (r.target.startsWith('HELTEC_') || targets.some((t) => t.id === r.target)) continue;
     targets.push({ id: r.target, label: r.target.replace(/_/g, ' '), mcu: '' });
   }
-  const hasRelease = (id) => releases.some((r) => r.target === id);
+  const fw = (id) => targets.find((t) => t.id === id)?.firmware || id;
+  const hasRelease = (id) => releases.some((r) => r.target === fw(id));
   const cur = targets.find((t) => t.id === value) || { id: value, label: value, mcu: '' };
 
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Search boards: name, MCU or Betaflight target', spellcheck: false });
@@ -30,7 +36,7 @@ export function targetPicker({ value, releases = [], detected, onChange }) {
       type: 'button', role: 'option', class: ['tp-item', t.id === value && 'active'],
       onclick: () => { pop.hidden = true; if (t.id !== value) onChange(t.id); },
     }, h('b', t.label), h('span', { class: 'tiny muted mono' }, [t.id, t.mcu].filter(Boolean).join(' · ')),
-      h('span', { class: 'tiny muted', style: { marginLeft: 'auto' } }, hasRelease(t.id) ? 'release' : 'no release yet')))
+      h('span', { class: 'tiny muted', style: { marginLeft: 'auto' } }, `${t.tag ? `${t.tag} · ` : ''}${hasRelease(t.id) ? 'release' : 'no release yet'}`)))
       : [h('div', { class: 'tp-empty small dim' }, 'No board matches. ', h('a', { href: '#', onclick: (e) => { e.preventDefault(); pop.hidden = true; openBoardRequest(); } }, 'Request it'))]);
   }
   search.addEventListener('input', render);

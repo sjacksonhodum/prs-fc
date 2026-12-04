@@ -5,8 +5,11 @@
 #include <string.h>
 #include <stdlib.h>
 
-static HardwareSerial ser(GPS_RX_PIN, GPS_TX_PIN);
-static void setBaud(uint32_t b) { ser.end(); ser.begin(b); }
+#include "boardcfg.h"
+
+// The GPS UART comes from the board config; without one the GPS stays off.
+static HardwareSerial* s_ser = nullptr;
+static void setBaud(uint32_t b) { if (s_ser) { s_ser->end(); s_ser->begin(b); } }
 
 static uint32_t BAUDS[] = {GPS_BAUD, 115200, 38400, 9600, 57600, 230400};   // [0] = the configured baud
 static constexpr int NBAUD = sizeof(BAUDS) / sizeof(BAUDS[0]);
@@ -29,10 +32,10 @@ static void ubxSend(uint8_t cls, uint8_t id, const uint8_t* p, uint16_t len) {
     uint8_t a = 0, b = 0;
     for (int i = 2; i < 6; i++) { a += h[i]; b += a; }
     for (uint16_t i = 0; i < len; i++) { a += p[i]; b += a; }
-    ser.write(h, 6);
-    if (len) ser.write(p, len);
-    ser.write(a);
-    ser.write(b);
+    s_ser->write(h, 6);
+    if (len) s_ser->write(p, len);
+    s_ser->write(a);
+    s_ser->write(b);
 }
 
 // M10 style configuration (CFG-VALSET, RAM layer)
@@ -55,7 +58,7 @@ static void sendBaudChange(uint32_t baud) {
     ubxSend(0x06, 0x00, prt, 20);
     // M9/M10: CFG-UART1-BAUDRATE
     valset(0x40520001, baud, 4);
-    ser.flush();
+    s_ser->flush();
 }
 
 // Config is sent one message per call, spaced out, so the loop never stalls.
@@ -254,7 +257,10 @@ namespace gps {
 
 void begin() {
     BAUDS[0] = settings::boot().gpsBaud;
-    ser.begin(BAUDS[0]);
+    const BoardUart* u = boardcfg::gps();
+    if (!u) return;
+    s_ser = new HardwareSerial(u->rx, u->tx);
+    s_ser->begin(BAUDS[0]);
     s_baudIdx = 0;
     s_phase = SCAN;
     s_phaseMs = millis();
@@ -262,10 +268,11 @@ void begin() {
 }
 
 void poll(GpsState& g) {
+    if (!s_ser) return;
     uint32_t now = millis();
     int budget = 256;                                  // bound work per loop
-    while (ser.available() && budget--) {
-        uint8_t c = ser.read();
+    while (s_ser->available() && budget--) {
+        uint8_t c = s_ser->read();
         bool v = ubxFeed(c, g);
         v |= nmeaFeed((char)c, g);
         if (v) { s_validInWindow++; s_lastValidMs = now; }

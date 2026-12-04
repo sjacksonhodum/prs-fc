@@ -3,6 +3,7 @@
 #include "settings.h"
 #include "config.h"
 #include "stm32yyxx_ll_adc.h"
+#include "boardcfg.h"
 
 static uint32_t s_lastMs = 0;
 static uint32_t s_lowSinceMs = 0;
@@ -44,11 +45,19 @@ void poll(PowerState& p) {
         if (t > -40 && t < 150) R.mcuTempC = isnan(R.mcuTempC) ? t : R.mcuTempC + (t - R.mcuTempC) * 0.3f;
     }
 
-    float v = analogRead(VBAT_ADC_PIN) * (3.3f / 4095.0f) * (settings::get().vbatScale10 / 10.0f);
+    // The Foxeer's battery pins are analog-only pads (PC3_C), so its build
+    // keeps the compiled-in pin; generic boards use the board config.
+#ifdef VBAT_ADC_PIN
+    uint32_t vbatPin = VBAT_ADC_PIN;
+#else
+    uint32_t vbatPin = boardcfg::pin(boardcfg::get().vbat);
+#endif
+    float v = vbatPin == (uint32_t)NC ? 0 : analogRead(vbatPin) * (3.3f / 4095.0f) * (settings::get().vbatScale10 / 10.0f);
 #if PDB_ENABLED
     float iv = CURRENT_OFFSET_V;   // the Curr pin drives power-board CH2: no current sensing
 #else
-    float iv = analogRead(CURR_ADC_PIN) * (3.3f / 4095.0f);
+    uint32_t currPin = boardcfg::pin(boardcfg::get().curr);
+    float iv = currPin == (uint32_t)NC ? CURRENT_OFFSET_V : analogRead(currPin) * (3.3f / 4095.0f);
 #endif
     float i = (iv - CURRENT_OFFSET_V) * CURRENT_SCALE_A_PER_V;
     if (i < 0) i = 0;

@@ -8,6 +8,7 @@
 #include "settings.h"
 #include "mav_link.h"
 #include "logindex.h"
+#include "boardcfg.h"
 #include "mavlink.h"
 #include "state.h"
 #include "system.h"
@@ -165,6 +166,23 @@ static void send(const char* label, uint16_t cmd, const uint8_t* p, size_t n) {
 static void sendText(const char* label, uint16_t cmd, const char* s) { send(label, cmd, (const uint8_t*)s, strlen(s)); }
 
 int main() {
+#if defined(BOARD_GENERIC)
+    // Generic build: starts with no pins; the configurator writes a board config.
+    boardcfg::begin();
+    settings::begin();
+    sendText("g_info", 0x5001, "");
+    sendText("g_config", 0x5010, "board");
+    sendText("g_bad", 0x5011, "{\"section\":\"board\",\"data\":{\"pins\":{\"id\":\"TEST_F405\",\"imuCs\":\"PA4\"}}}");
+    sendText("g_set", 0x5011, "{\"section\":\"board\",\"data\":{\"pins\":{\"id\":\"test_f405\",\"name\":\"Test F405\",\"imuSck\":\"PA5\",\"imuMiso\":\"PA6\",\"imuMosi\":\"PA7\",\"imuCs\":\"PA4\",\"imuAlign\":4,\"baroSda\":\"PB9\",\"baroScl\":\"PB8\",\"baroType\":\"BMP280\",\"flashSck\":\"PC10\",\"flashMiso\":\"PC11\",\"flashMosi\":\"PC12\",\"flashCs\":\"PB3\",\"beeper\":\"PB4\",\"beeperInverted\":true,\"led\":\"PB5\",\"vbat\":\"PC2\",\"vbatScale\":110,\"gpsUart\":6,\"uarts\":[{\"id\":1,\"rx\":\"PA10\",\"tx\":\"PA9\"},{\"id\":3,\"rx\":\"PB11\",\"tx\":\"PB10\"},{\"id\":6,\"rx\":\"PC7\",\"tx\":\"PC6\"}],\"pads\":[{\"name\":\"M1\",\"pin\":\"PB0\"},{\"name\":\"LED\",\"pin\":\"PA8\"}]}}}");
+    sendText("g_config2", 0x5010, "board");
+    // After a reboot the drivers and UART list use the new pins.
+    boardcfg::begin();
+    settings::begin();
+    sendText("g_info2", 0x5001, "");
+    sendText("g_ports", 0x5010, "ports");
+    return 0;
+#endif
+    boardcfg::begin();
     settings::begin();
     logindex::begin();                           // 3 records, no index yet: one log
     // A board sitting on the pad with a GPS fix and a live radio link.

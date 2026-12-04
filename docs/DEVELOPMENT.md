@@ -36,10 +36,10 @@ The simulator speaks the same protocols as the firmware, so the UI is the same c
 
 ```sh
 cd firmware
-pio run                  # build
-pio run -t upload        # flash over DFU
+pio run                  # build every board (foxeer_h743 and the generic_* envs)
+pio run -e foxeer_h743 -t upload   # flash over DFU
 pio device monitor       # console at 115200, type "help"
-make -C test/host        # flight core, MAVLink, SmartAudio and MSP bridge tests on the PC
+make -C test/host        # flight core, MAVLink, SmartAudio, MSP bridge and generic board-config tests
 ```
 
 `include/config.h` holds the defaults; users change most settings from the configurator
@@ -99,7 +99,10 @@ Usage stats are off unless the `STATS_URL` repository variable is set. See
 
 ## Adding a board
 
-See [PORTING.md](PORTING.md). Board requests from the configurator arrive as GitHub issues
+Most boards need only a target file in `targets/`: see [CUSTOM_TARGETS.md](CUSTOM_TARGETS.md).
+`npm test` and `npm run build` (in `web/`) check every target file; `npm run targets` on its
+own. Target submissions arrive as issues labelled `board target`: copy the JSON into
+`targets/<id>.json`. New MCUs and drivers: [PORTING.md](PORTING.md). Board requests from the configurator arrive as GitHub issues
 (label `board request`) or, without a GitHub account, on the stats dashboard.
 
 ## Not in the firmware yet

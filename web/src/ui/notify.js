@@ -16,6 +16,14 @@ export function currentIssues() {
 
 function updateIssues() {
   if (!fc.connected || fc.sim || !fc.info) return [];
+  if (fc.info.generic && !fc.info.boardConfigured) {
+    return [{
+      id: 'board-pins', level: 'error', tab: 'pins',
+      title: 'Set up this board\'s pins',
+      detail: `It runs the generic ${fc.info.mcu || ''} firmware, which needs to know where the IMU, barometer, flash and UARTs are wired. Import them from Betaflight on Ports & modules → Board pins.`,
+      fix: { label: 'Open', apply: () => { location.hash = '#/pins'; return 'Board pins'; } },
+    }];
+  }
   const u = updateFor(fc.info.board, fc.info.fw);
   if (!u) return [];
   const v = shortVersion(u.latest.version);

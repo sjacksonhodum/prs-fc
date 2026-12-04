@@ -2,11 +2,15 @@
 #include "prs_board.h"
 #include <SPI.h>
 #include "system.h"
+#include "boardcfg.h"
 
 // delay() that keeps the hardware watchdog fed during long sensor init
 static void waitMs(uint32_t ms) { uint32_t t0 = millis(); while (millis() - t0 < ms) { sys::watchdogKick(); delayMicroseconds(200); } }
 
-static SPIClass spi(IMU_SPI_MOSI, IMU_SPI_MISO, IMU_SPI_SCK);
+// Bus and chip select come from the board config (begin()).
+static SPIClass* s_spi = nullptr;
+static uint32_t s_cs = NC;
+static uint8_t s_align = 0;
 static const SPISettings SLOW(1000000, MSBFIRST, SPI_MODE3);    // config: MPU6000 max 1 MHz
 static const SPISettings FAST(8000000, MSBFIRST, SPI_MODE3);    // data reads
 static ImuType s_type = IMU_NONE;
@@ -21,13 +25,13 @@ static constexpr float GYRO_LSB = 16.4f;           // +-2000 dps on all three ch
 static constexpr float DEG2RAD = 0.0174532925f;
 
 static void wr(uint8_t reg, uint8_t val) {
-    spi.beginTransaction(SLOW);
-    digitalWrite(IMU_CS, LOW);
+    s_spi->beginTransaction(SLOW);
+    digitalWrite(s_cs, LOW);
     delayMicroseconds(1);
-    spi.transfer(reg & 0x7F);
-    spi.transfer(val);
-    digitalWrite(IMU_CS, HIGH);
-    spi.endTransaction();
+    s_spi->transfer(reg & 0x7F);
+    s_spi->transfer(val);
+    digitalWrite(s_cs, HIGH);
+    s_spi->endTransaction();
     delayMicroseconds(20);
 }
 
@@ -37,26 +41,26 @@ static void wr(uint8_t reg, uint8_t val) {
 static inline void csGap() { delayMicroseconds(5); }
 
 static uint8_t rd(uint8_t reg) {
-    spi.beginTransaction(SLOW);
-    digitalWrite(IMU_CS, LOW);
+    s_spi->beginTransaction(SLOW);
+    digitalWrite(s_cs, LOW);
     delayMicroseconds(1);
-    spi.transfer(reg | 0x80);
-    uint8_t v = spi.transfer(0);
-    digitalWrite(IMU_CS, HIGH);
-    spi.endTransaction();
+    s_spi->transfer(reg | 0x80);
+    uint8_t v = s_spi->transfer(0);
+    digitalWrite(s_cs, HIGH);
+    s_spi->endTransaction();
     csGap();
     return v;
 }
 
 static void rdBurst(uint8_t reg, uint8_t* buf, size_t n) {
-    spi.beginTransaction(FAST);
-    digitalWrite(IMU_CS, LOW);
+    s_spi->beginTransaction(FAST);
+    digitalWrite(s_cs, LOW);
     delayMicroseconds(1);
-    spi.transfer(reg | 0x80);
+    s_spi->transfer(reg | 0x80);
     memset(buf, 0, n);               // clock out zeros while reading
-    spi.transfer(buf, n);
-    digitalWrite(IMU_CS, HIGH);
-    spi.endTransaction();
+    s_spi->transfer(buf, n);
+    digitalWrite(s_cs, HIGH);
+    s_spi->endTransaction();
     csGap();
 }
 
@@ -100,16 +104,27 @@ static bool initIcm() {
 
 namespace imu {
 
+static bool setupBus() {
+    if (s_spi) return true;
+    const auto& b = boardcfg::get();
+    if (b.imuCs == boardcfg::NONE) return false;
+    s_spi = new SPIClass(boardcfg::pin(b.imuMosi), boardcfg::pin(b.imuMiso), boardcfg::pin(b.imuSck));
+    s_cs = boardcfg::pin(b.imuCs);
+    s_align = b.imuAlign;
+    return true;
+}
+
 bool begin() {
-    pinMode(IMU_CS, OUTPUT);
-    digitalWrite(IMU_CS, HIGH);
-    spi.begin();
+    if (!setupBus()) return false;
+    pinMode(s_cs, OUTPUT);
+    digitalWrite(s_cs, HIGH);
+    s_spi->begin();
     waitMs(5);
     s_type = IMU_NONE;
     for (int attempt = 0; attempt < 3 && s_type == IMU_NONE; attempt++) {
         uint8_t who = rd(0x75);
         if (who == 0x68) s_type = initMpu(false) ? IMU_MPU6000 : IMU_NONE;
-        else if (who == 0x70) s_type = initMpu(true) ? IMU_MPU6500 : IMU_NONE;
+        else if (who == 0x70 || who == 0x12 || who == 0x98 || who == 0xAF) s_type = initMpu(true) ? IMU_MPU6500 : IMU_NONE;   // MPU6500, ICM20602/20689/20608
         else if (who == 0x47) s_type = initIcm() ? IMU_ICM42688P : IMU_NONE;
         if (s_type == IMU_NONE) waitMs(20);
     }
@@ -156,7 +171,23 @@ bool read(ImuReading& r) {
     // The rocket's long axis is learned automatically on the pad, so this
     // only affects which way roll/pitch are labelled.
     float fa[3], fg[3];
-    if (s_type == IMU_ICM42688P) {
+    if (s_align) {
+        // Betaflight sensor_align: 1 CW0 ... 4 CW270, 5-8 the same flipped.
+        auto rot = [](uint8_t a, float x, float y, float z, float* o) {
+            switch (a) {
+                case 2: o[0] = y; o[1] = -x; o[2] = z; break;
+                case 3: o[0] = -x; o[1] = -y; o[2] = z; break;
+                case 4: o[0] = -y; o[1] = x; o[2] = z; break;
+                case 5: o[0] = -x; o[1] = y; o[2] = -z; break;
+                case 6: o[0] = y; o[1] = x; o[2] = -z; break;
+                case 7: o[0] = x; o[1] = -y; o[2] = -z; break;
+                case 8: o[0] = -y; o[1] = -x; o[2] = -z; break;
+                default: o[0] = x; o[1] = y; o[2] = z; break;
+            }
+        };
+        rot(s_align, ax, ay, az, fa);
+        rot(s_align, gx, gy, gz, fg);
+    } else if (s_type == IMU_ICM42688P) {
         fa[0] = -ax; fa[1] = -ay; fa[2] = az;
         fg[0] = -gx; fg[1] = -gy; fg[2] = gz;
     } else {
@@ -185,20 +216,21 @@ uint32_t errors() { return s_err; }
 
 void probe(Print& out) {
     // Diagnostic: read ID registers of every gyro family with several SPI modes/speeds.
-    pinMode(IMU_CS, OUTPUT);
-    digitalWrite(IMU_CS, HIGH);
-    spi.begin();
+    if (!setupBus()) { out.print("no IMU pins in the board config\r\n"); return; }
+    pinMode(s_cs, OUTPUT);
+    digitalWrite(s_cs, HIGH);
+    s_spi->begin();
     const uint8_t modes[] = {SPI_MODE0, SPI_MODE3};
     const uint32_t speeds[] = {500000, 1000000, 4000000};
     for (uint8_t m : modes) for (uint32_t hz : speeds) {
         SPISettings st(hz, MSBFIRST, (SPIMode)m);
         uint8_t r[4];
         // reg 0x75 (MPU/ICM WHO_AM_I), reg 0x00 with dummy byte (BMI270/BMI160 CHIP_ID), reg 0x00 plain (LSM)
-        spi.beginTransaction(st); digitalWrite(IMU_CS, LOW); spi.transfer(0x75 | 0x80); r[0] = spi.transfer(0); digitalWrite(IMU_CS, HIGH); spi.endTransaction();
+        s_spi->beginTransaction(st); digitalWrite(s_cs, LOW); s_spi->transfer(0x75 | 0x80); r[0] = s_spi->transfer(0); digitalWrite(s_cs, HIGH); s_spi->endTransaction();
         delayMicroseconds(50);
-        spi.beginTransaction(st); digitalWrite(IMU_CS, LOW); spi.transfer(0x00 | 0x80); spi.transfer(0); r[1] = spi.transfer(0); digitalWrite(IMU_CS, HIGH); spi.endTransaction();
+        s_spi->beginTransaction(st); digitalWrite(s_cs, LOW); s_spi->transfer(0x00 | 0x80); s_spi->transfer(0); r[1] = s_spi->transfer(0); digitalWrite(s_cs, HIGH); s_spi->endTransaction();
         delayMicroseconds(50);
-        spi.beginTransaction(st); digitalWrite(IMU_CS, LOW); spi.transfer(0x0F | 0x80); r[2] = spi.transfer(0); digitalWrite(IMU_CS, HIGH); spi.endTransaction();
+        s_spi->beginTransaction(st); digitalWrite(s_cs, LOW); s_spi->transfer(0x0F | 0x80); r[2] = s_spi->transfer(0); digitalWrite(s_cs, HIGH); s_spi->endTransaction();
         out.printf("mode%d %7luHz  reg75=%02X  bmi_chipid=%02X  reg0F=%02X\r\n", m == SPI_MODE0 ? 0 : 3, (unsigned long)hz, r[0], r[1], r[2]);
     }
     s_dbg = &out;

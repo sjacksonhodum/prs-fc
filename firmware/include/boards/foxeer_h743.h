@@ -13,6 +13,8 @@
 #define BOOTLOADER_ADDR 0x1FF09800         // ROM USB DFU bootloader (ST AN2606)
 #define SETTINGS_ADDR   0x081E0000         // last 128 KB flash sector (bank 2, sector 7)
 #define SETTINGS_SECTOR (128 * 1024)
+#define SETTINGS_SECTOR_NUM 7
+#define SETTINGS_BANK2  1
 
 // IMU (MPU6000 / MPU6500 / ICM42688P, autodetected) on SPI2
 #define IMU_SPI_MOSI   PB15
@@ -31,19 +33,24 @@
 #define FLASH_SPI_SCK  PC10
 #define FLASH_CS       PA15
 
-// UARTs the link radio, the air unit's MSP and SmartAudio can use (picked at
-// runtime from the settings; GPS is fixed on T6/R6).
-struct BoardUart { uint8_t id; PinName rx, tx; const char* pads; };
-static const BoardUart BOARD_UARTS[] = {
-  {1, PA_10_ALT1, PA_9_ALT1, "T1/R1 (USART1 PA9/PA10)"},   // ALT1 = USART1 (plain PA_10 is LPUART1)
-  {2, PA_3, PA_2, "T2/R2 (USART2 PA2/PA3)"},
-  {3, PB_11, PB_10, "T3/R3 (USART3 PB10/PB11)"},
-  {7, PE_7, PE_8, "T7/R7 = DJI plug (UART7 PE8/PE7)"},
-};
-inline const BoardUart* boardUart(uint8_t id) {
-  for (const auto& u : BOARD_UARTS) if (u.id == id) return &u;
-  return nullptr;
-}
+// Defaults for the runtime board config (src/boardcfg.cpp).
+// UARTs the radio, air unit and SmartAudio can use (id, RX pin, TX pin); the
+// GPS is fixed on T6/R6. USART1 sits on PA9/PA10 via ALT1 (plain PA10 is LPUART1).
+#define BOARD_DEFAULT_UARTS {{1, "PA10", "PA9"}, {2, "PA3", "PA2"}, {3, "PB11", "PB10"}, {7, "PE7", "PE8"}, {6, "PC7", "PC6"}}
+#define BOARD_DEFAULT_GPS_UART 6
+// Motor and LED-strip pads the I/O core may use (from the Betaflight FOXEERH743 target)
+#define BOARD_DEFAULT_PADS {{"M1", "PB4"}, {"M2", "PB5"}, {"M3", "PB0"}, {"M4", "PB1"}, {"M5", "PD12"}, {"M6", "PD13"}, {"M7", "PC8"}, {"M8", "PC9"}, {"LED", "PA8"}}
+// Pins the I/O core must keep off besides the sensors and UARTs: USB, the
+// power board on the ESC connector (src/pdb.h; PB0 is its pyro channel).
+#define BOARD_EXTRA_RESERVED {"PA11", "PA12", "PB0", "PB1", "PB4", "PB5", "PE0", "PC2"}
+// Analog OSD chip on SPI1
+#define OSD_SPI_MOSI   PA7
+#define OSD_SPI_MISO   PA6
+#define OSD_SPI_SCK    PA5
+#define OSD_CS         PA4
+#define IMU_ALIGN_DEFAULT 0      // per-chip alignment in imu.cpp
+#define VBAT_SCALE_DEFAULT 110
+
 #define GPS_RX_PIN     PC7
 #define GPS_TX_PIN     PC6
 

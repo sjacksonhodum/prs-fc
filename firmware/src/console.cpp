@@ -10,6 +10,7 @@
 #include "prs_board.h"
 #include "version.h"
 #include "settings.h"
+#include "boardcfg.h"
 #include "system.h"
 #include "config.h"
 #include "io_core.h"

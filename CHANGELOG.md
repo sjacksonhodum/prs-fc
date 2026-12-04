@@ -26,6 +26,14 @@ The first release. Everything below is new.
 - PRS power board: five switched outputs with "on while recording"
 - Calibration no longer waits for the 20 s timeout at the 1 kHz IMU rate
 
+### Custom boards (STM32F405, F411, F722, F745, H743)
+- Generic firmware for each MCU: flash it, import the pins from Betaflight's `diff all` or a
+  board's `config.h` on **Ports & modules → Board pins**, save, reboot. No compiling
+- BMP280 / BME280 barometers, and ICM-20602/20689 IMUs alongside the MPU6000 family
+- Board targets: submit a working board from the configurator; merged targets appear in the
+  flasher's board search and their pins are applied after flashing
+- Compiled and tested on the PC only so far: bench-test before flying
+
 ### LoRa radios (Heltec V3)
 - Rocket and ground radios with OLED status pages; updates through the flight computer's
   USB, no need to reach the rocket radio's USB-C

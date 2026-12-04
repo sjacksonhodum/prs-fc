@@ -1,6 +1,7 @@
 #include "vtx.h"
 #include "prs_board.h"
 #include "settings.h"
+#include "boardcfg.h"
 #include "settings_store.h"
 #include "json_util.h"
 #include "smartaudio.h"

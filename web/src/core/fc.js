@@ -3,7 +3,7 @@
 import { Emitter } from './emitter.js';
 import { track } from './stats.js';
 import { FrameParser, encodeFrame, DIR_ERROR, encodeJSON, decodeJSON, encodeText, decodeText } from '../shared/msp.js';
-import { CMD } from '../shared/constants.js';
+import { CMD, registerBoard } from '../shared/constants.js';
 import { decodeTelemetry } from '../shared/telemetry.js';
 import { getPath, setPath, mergeConfig } from '../shared/defaults.js';
 
@@ -63,7 +63,10 @@ export class FcClient extends Emitter {
       await transport.close();
       throw new Error('No response from flight controller. Is it running PRS-FC firmware?');
     }
-    this.config = withDefaults(await this.request(CMD.CONFIG_GET, encodeText(''), { json: true }));
+    const raw = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    // Generic firmware: the board's UARTs and pads come from its pin map.
+    if (this.info.generic) registerBoard(this.info.board, raw.board?.pins);
+    this.config = withDefaults(raw);
     this.remote = structuredClone(this.config);
     this.dirty.clear();
     this.events = [];
@@ -306,7 +309,10 @@ export class FcClient extends Emitter {
   }
 
   async reloadConfig() {
-    this.config = withDefaults(await this.request(CMD.CONFIG_GET, encodeText(''), { json: true }));
+    const raw = await this.request(CMD.CONFIG_GET, encodeText(''), { json: true });
+    // Generic firmware: the board's UARTs and pads come from its pin map.
+    if (this.info.generic) registerBoard(this.info.board, raw.board?.pins);
+    this.config = withDefaults(raw);
     this.remote = structuredClone(this.config);
     this.dirty.clear();
     this.emit('dirty', this.dirty);

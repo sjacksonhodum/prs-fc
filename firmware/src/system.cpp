@@ -1,10 +1,11 @@
 #include "system.h"
 #include "prs_board.h"
+#include "config.h"
 #include "rocket_proto.h"
 #include <IWatchdog.h>
 #include <string.h>
 
-// RTC backup register map (32 x 32-bit on STM32H7)
+// RTC backup register map (20 registers on F4, 32 on F7 / H7; 0-19 used)
 //  BKP0  magic
 //  BKP1  boot counter
 //  BKP2  DFU request magic
@@ -21,7 +22,11 @@ static bool s_wdt = false;
 static volatile uint32_t* bkp(int i) { return &RTC->BKP0R + i; }
 
 static void backupAccess() {
+#if defined(STM32H7xx)
     __HAL_RCC_RTC_CLK_ENABLE();           // RTCAPB clock (needed for BKP regs)
+#else
+    __HAL_RCC_PWR_CLK_ENABLE();
+#endif
     HAL_PWR_EnableBkUpAccess();
 }
 
@@ -31,8 +36,14 @@ static void jumpToBootloader() {
     SysTick->CTRL = 0;
     HAL_RCC_DeInit();
     for (int i = 0; i < 8; i++) { NVIC->ICER[i] = 0xFFFFFFFF; NVIC->ICPR[i] = 0xFFFFFFFF; }
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
     SCB_DisableDCache();
     SCB_DisableICache();
+#endif
+#if defined(STM32F4xx)
+    __HAL_RCC_SYSCFG_CLK_ENABLE();
+    __HAL_SYSCFG_REMAPMEMORY_SYSTEMFLASH();   // F4: the ROM bootloader expects system memory at 0
+#endif
     __enable_irq();
     uint32_t sp = *(volatile uint32_t*)addr;
     uint32_t pc = *(volatile uint32_t*)(addr + 4);
@@ -45,6 +56,7 @@ namespace sys {
 
 void earlyInit() {
     // ---- reset cause (read before anything clears it)
+#if defined(STM32H7xx)
     uint32_t rsr = RCC->RSR;
     if (rsr & (RCC_RSR_IWDG1RSTF | RCC_RSR_WWDG1RSTF)) s_reset = proto::RST_WATCHDOG;
     else if (rsr & RCC_RSR_BORRSTF && !(rsr & RCC_RSR_PORRSTF)) s_reset = proto::RST_BROWNOUT;
@@ -53,6 +65,16 @@ void earlyInit() {
     else if (rsr & RCC_RSR_PINRSTF) s_reset = proto::RST_PIN;
     else s_reset = proto::RST_OTHER;
     RCC->RSR |= RCC_RSR_RMVF;
+#else
+    uint32_t csr = RCC->CSR;
+    if (csr & (RCC_CSR_IWDGRSTF | RCC_CSR_WWDGRSTF)) s_reset = proto::RST_WATCHDOG;
+    else if (csr & RCC_CSR_BORRSTF && !(csr & RCC_CSR_PORRSTF)) s_reset = proto::RST_BROWNOUT;
+    else if (csr & RCC_CSR_PORRSTF) s_reset = proto::RST_POWER_ON;
+    else if (csr & RCC_CSR_SFTRSTF) s_reset = proto::RST_SOFTWARE;
+    else if (csr & RCC_CSR_PINRSTF) s_reset = proto::RST_PIN;
+    else s_reset = proto::RST_OTHER;
+    RCC->CSR |= RCC_CSR_RMVF;
+#endif
 
     backupAccess();
     if (*bkp(2) == MAGIC_DFU) {
@@ -68,7 +90,8 @@ void earlyInit() {
     *bkp(1) = *bkp(1) + 1;
     s_boot = (uint16_t)*bkp(1);
 
-    // ---- USB clock: the core runs USB from HSI48 (crystal independent).
+#if defined(STM32H7xx)
+    // USB clock: the core runs USB from HSI48 (crystal independent).
     // Lock HSI48 to the USB start-of-frame packets for spec accuracy.
     __HAL_RCC_CRS_CLK_ENABLE();
     RCC_CRSInitTypeDef crs = {};
@@ -79,6 +102,7 @@ void earlyInit() {
     crs.ErrorLimitValue = 34;
     crs.HSI48CalibrationValue = 32;
     HAL_RCCEx_CRSConfig(&crs);
+#endif
 }
 
 uint8_t resetReason() { return s_reset; }
@@ -95,13 +119,22 @@ const char* resetReasonName(uint8_t r) {
     }
 }
 
+static uint32_t s_wdtUs = 0;
+
 void watchdogBegin(uint32_t ms) {
+    s_wdtUs = ms * 1000UL;
     IWatchdog.begin(ms * 1000UL);
     s_wdt = true;
 }
 
 void watchdogKick() {
     if (s_wdt) IWatchdog.reload();
+}
+
+void watchdogStretch(bool on) {
+    if (!s_wdt) return;
+    IWatchdog.set(on ? 8000000UL : s_wdtUs);
+    IWatchdog.reload();
 }
 
 // Snapshot packing: floats stored as raw bits.

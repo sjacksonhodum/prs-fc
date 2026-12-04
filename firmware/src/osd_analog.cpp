@@ -1,4 +1,5 @@
 #include "osd_analog.h"
+#include "boardcfg.h"
 #include "osd_layout.h"
 #include "system.h"
 #include <SPI.h>
@@ -9,9 +10,9 @@ constexpr uint8_t VM0 = 0x00, VM1 = 0x01, DMM = 0x04, DMAH = 0x05, DMAL = 0x06, 
 constexpr uint8_t CMM = 0x08, CMAH = 0x09, CMAL = 0x0A, CMDI = 0x0B;
 constexpr uint8_t STAT = 0xA0, OSDBL_R = 0xEC, OSDBL_W = 0x6C;
 constexpr uint8_t VM0_PAL = 0x40, VM0_OSD_ON = 0x08, VM0_RESET = 0x02;
-constexpr uint32_t CS = PA4;
-
-SPIClass spi(PA7, PA6, PA5);         // MOSI, MISO, SCK -> SPI1
+// Bus and chip select come from the board config (begin()).
+uint32_t CS = NC;
+SPIClass* s_spi = nullptr;
 const SPISettings SPI_CFG(8000000, MSBFIRST, SPI_MODE0);
 
 bool s_present = false, s_pal = true, s_enabled = true, s_signal = false;
@@ -20,21 +21,23 @@ char s_shadow[16][30];               // what the chip shows
 uint32_t s_lastStatMs = 0;
 
 void wr(uint8_t reg, uint8_t v) {
-  spi.beginTransaction(SPI_CFG);
+  if (!s_spi) return;
+  s_spi->beginTransaction(SPI_CFG);
   digitalWrite(CS, LOW);
-  spi.transfer(reg);
-  spi.transfer(v);
+  s_spi->transfer(reg);
+  s_spi->transfer(v);
   digitalWrite(CS, HIGH);
-  spi.endTransaction();
+  s_spi->endTransaction();
 }
 
 uint8_t rd(uint8_t reg) {
-  spi.beginTransaction(SPI_CFG);
+  if (!s_spi) return 0;
+  s_spi->beginTransaction(SPI_CFG);
   digitalWrite(CS, LOW);
-  spi.transfer(reg | 0x80);
-  uint8_t v = spi.transfer(0xFF);
+  s_spi->transfer(reg | 0x80);
+  uint8_t v = s_spi->transfer(0xFF);
   digitalWrite(CS, HIGH);
-  spi.endTransaction();
+  s_spi->endTransaction();
   return v;
 }
 
@@ -67,9 +70,13 @@ namespace osd_analog {
 
 bool begin(uint8_t system) {
   s_system = system;
+  const auto& b = boardcfg::get();
+  if (b.osdCs == boardcfg::NONE) return false;
+  if (!s_spi) s_spi = new SPIClass(boardcfg::pin(b.osdMosi), boardcfg::pin(b.osdMiso), boardcfg::pin(b.osdSck));
+  CS = boardcfg::pin(b.osdCs);
   pinMode(CS, OUTPUT);
   digitalWrite(CS, HIGH);
-  spi.begin();
+  s_spi->begin();
   wr(VM0, VM0_RESET);                // soft reset, ~100 us
   delay(1);
   // A present chip clears the reset bit and reads back what we write.
@@ -133,7 +140,7 @@ bool writeChar(uint8_t code, const uint8_t* d) {
 }
 
 void report(Print& out) {
-  if (!s_present) { out.printf("analog OSD chip: not detected on SPI1 (PA4)\r\n"); return; }
+  if (!s_present) { out.printf("analog OSD chip: not detected\r\n"); return; }
   uint8_t st = rd(STAT);
   out.printf("analog OSD chip: AT7456E OK  %s %dx%d  camera %s (STAT %02X)\r\n", s_pal ? "PAL" : "NTSC", COLS, rows(),
              (st & 0x04) ? "NO SIGNAL" : (st & 0x01) ? "PAL" : (st & 0x02) ? "NTSC" : "?", st);

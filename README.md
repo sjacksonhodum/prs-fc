@@ -1,6 +1,7 @@
 # PRS-FC
 
-Rocket flight computer firmware for the **Foxeer H743** FPV flight controller, with a
+Rocket flight computer firmware for FPV flight controllers (**Foxeer H743**, and STM32F4 /
+F7 / H7 boards through the generic firmwares), with a
 browser-based configurator and ground station.
 
 **Configurator:** https://sjacksonhodum.github.io/prs-fc/ (Chrome or Edge on desktop; works
@@ -29,8 +30,10 @@ offline once opened)
 | Board | Status |
 |---|---|
 | Foxeer H743 | Supported |
-| Other STM32H7 flight controllers | Planned next |
-| STM32F7 / F4 flight controllers | Planned |
+| STM32F405, F411, F722, F745, H743 boards | Generic firmware + your pin map ([custom boards](docs/CUSTOM_TARGETS.md)); not flight-tested yet |
+| Community board targets | Listed in the flasher once submitted ([targets/](targets)) |
+
+Got one working? **Ports & modules → Board pins → Submit as target** adds it for everyone.
 
 To ask for a board, use **Request a board** in the configurator or open a
 [board request](https://github.com/sjacksonhodum/prs-fc/issues/new?template=board-request.yml).
@@ -56,7 +59,8 @@ To look around first, open the configurator and click **Simulator**.
 | [MAVLINK](docs/MAVLINK.md) | MAVLink messages, commands and parameters |
 | [IO](docs/IO.md) | Pins, DVR trigger, programs |
 | [PROTOCOL](docs/PROTOCOL.md) | The configurator's USB protocol |
-| [PORTING](docs/PORTING.md) | Adding a flight controller |
+| [CUSTOM_TARGETS](docs/CUSTOM_TARGETS.md) | Running on your own F4/F7/H7 board; submitting it as a target |
+| [PORTING](docs/PORTING.md) | New MCUs, drivers and board hardware |
 | [DEVELOPMENT](docs/DEVELOPMENT.md) | Building, testing, releasing |
 | [CHANGELOG](CHANGELOG.md) | What each version changed |
 

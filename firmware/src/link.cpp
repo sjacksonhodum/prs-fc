@@ -8,6 +8,7 @@
 #include "io_core.h"
 #include "pdb.h"
 #include "settings.h"
+#include "boardcfg.h"
 #include "mav_link.h"
 #include "mavlink.h"
 #include <math.h>
@@ -74,7 +75,9 @@ void begin() {
     const Settings& cfg = settings::boot();
     s_mode = cfg.linkMode;
     const BoardUart* u = boardUart(cfg.linkUart);
-    if (!u) u = &BOARD_UARTS[0];
+    for (int i = 0; !u && i < boardcfg::uartCount(); i++)     // not set: the first UART that isn't the GPS
+      if (boardcfg::uartAt(i)->id != boardcfg::get().gpsUart) u = boardcfg::uartAt(i);
+    if (!u) return;                                  // no UARTs known yet (generic board, not set up)
     s_ser = new HardwareSerial(u->rx, u->tx);
     s_baud = s_mode == LINK_MODE_MAVLINK ? MAVLINK_BAUD : LORA_BAUD;
     s_bytesPerSec = s_mode == LINK_MODE_MAVLINK ? cfg.telemetryBps : LORA_START_BYTES_PER_SEC;

@@ -1,0 +1,41 @@
+{
+  "build": {
+    "core": "stm32",
+    "cpu": "cortex-m7",
+    "extra_flags": "-DSTM32F7 -DSTM32F7xx -DSTM32F745xx",
+    "f_cpu": "216000000L",
+    "framework_extra_flags": {
+      "arduino": "-DARDUINO_GENERIC_F745VGTX"
+    },
+    "mcu": "stm32f745vgt6",
+    "product_line": "STM32F745xx",
+    "variant": "STM32F7xx/F745V(E-G)(H-T)_F746V(E-G)(H-T)_F750V8T_F756VG(H-T)",
+    "arduino": {
+      "variant_h": "variant_generic.h"
+    }
+  },
+  "debug": {
+    "jlink_device": "STM32F745VG",
+    "openocd_target": "stm32f7x",
+    "svd_path": "STM32F7x5.svd"
+  },
+  "frameworks": [
+    "arduino",
+    "stm32cube"
+  ],
+  "name": "Generic STM32F745VG flight controller",
+  "upload": {
+    "maximum_ram_size": 327680,
+    "maximum_size": 1048576,
+    "protocol": "dfu",
+    "protocols": [
+      "dfu",
+      "stlink",
+      "jlink",
+      "cmsis-dap"
+    ],
+    "offset_address": "0x08000000"
+  },
+  "url": "https://www.st.com",
+  "vendor": "Generic"
+}

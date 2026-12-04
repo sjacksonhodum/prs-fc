@@ -13,6 +13,7 @@
 #include "flashlog.h"
 #include "io_core.h"
 #include "settings.h"
+#include "boardcfg.h"
 #include <string.h>
 
 using namespace proto;

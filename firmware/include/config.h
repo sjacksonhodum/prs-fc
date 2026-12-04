@@ -89,10 +89,16 @@
 // so 1000 records/s x 64 B = 64 KB/s. The 16 MB flash holds ~4.3 minutes of
 // in-flight logging (a 4000 ft flight is ~1.5-3 min): download + erase the
 // log between flights. Pad/landed records add ~2 MB per hour.
+#ifndef IMU_RATE_HZ
 #define IMU_RATE_HZ        1000     // IMU read + sensor fusion rate (sensor ODR is 1 kHz)
+#endif
+#ifndef LOG_RATE_FLIGHT_HZ
 #define LOG_RATE_FLIGHT_HZ 1000     // during BOOST/COAST/DESCENT (= every IMU sample)
+#endif
 #define LOG_RATE_PAD_HZ    10       // on the pad / landed
+#ifndef LOG_PRETRIGGER_MS
 #define LOG_PRETRIGGER_MS  2000     // full-rate samples kept from BEFORE launch (128 KB RAM)
+#endif
 
 // Watchdog
 #define WATCHDOG_TIMEOUT_MS 1500
@@ -108,4 +114,10 @@
 // 1 = rocket power distribution board on the 8-pin ESC connector (src/pdb.h):
 // M4/Curr/R8/M1/M2 switch CH1..CH5, M3 is its pyro channel (held low).
 // The FC's current sensing is off (the Curr pin is CH2). No servos.
+#ifndef PDB_ENABLED
+#if defined(BOARD_FOXEER_H743)
 #define PDB_ENABLED        1
+#else
+#define PDB_ENABLED        0        // generic builds: the ESC-connector pinout is Foxeer's
+#endif
+#endif

@@ -1,0 +1,47 @@
+name: Board target
+description: Submit a flight controller that works with a generic PRS-FC firmware
+title: "Board target: "
+labels: ["board target"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! The quickest way to fill this in is **Ports & modules → Board pins → Submit as target** in the configurator.
+        A maintainer adds the file to `targets/` and it appears in the flasher. You can also open a pull request with the file yourself: see [docs/CUSTOM_TARGETS.md](../blob/main/docs/CUSTOM_TARGETS.md).
+  - type: input
+    id: board
+    attributes:
+      label: Board
+    validations:
+      required: true
+  - type: dropdown
+    id: mcu
+    attributes:
+      label: MCU
+      options: [STM32F405, STM32F411, STM32F722, STM32F745, STM32H743]
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: Target file
+      description: The JSON from "Download target file" / "Submit as target"
+      render: json
+    validations:
+      required: true
+  - type: checkboxes
+    id: tested
+    attributes:
+      label: What works
+      options:
+        - label: IMU and barometer detected (Sensors tab)
+        - label: Log flash works (a simulated flight with "sim" logs and downloads)
+        - label: GPS gets a fix
+        - label: Radio link (LoRa or MAVLink) works
+        - label: Beeper / LED
+        - label: Flown
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything unusual: missing pads, sensors that didn't work, which UARTs you used

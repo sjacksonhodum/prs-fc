@@ -14,8 +14,13 @@ using std::min;
 using std::max;
 template <class T, class L, class H> T constrain(T v, L lo, H hi) { return v < lo ? (T)lo : v > hi ? (T)hi : v; }
 
-// STM32 pin names used by the board UART table
-enum PinName { PA_2, PA_3, PA_9_ALT1, PA_10_ALT1, PB_10, PB_11, PE_7, PE_8 };
+// STM32 pins: Arduino pin numbers are the encoded port/pin here, so the
+// board config's conversions are identities.
+enum PinName : uint32_t { PIN_NAME_PLACEHOLDER = 0 };
+#define NC ((uint32_t)0xFFFFFFFF)
+enum : uint32_t { PA0 = 0x00, PA1 = 0x01, PA2 = 0x02, PA3 = 0x03, PA4 = 0x04, PA5 = 0x05, PA6 = 0x06, PA7 = 0x07, PA8 = 0x08, PA9 = 0x09, PA10 = 0x0A, PA11 = 0x0B, PA12 = 0x0C, PA13 = 0x0D, PA14 = 0x0E, PA15 = 0x0F, PB0 = 0x10, PB1 = 0x11, PB2 = 0x12, PB3 = 0x13, PB4 = 0x14, PB5 = 0x15, PB6 = 0x16, PB7 = 0x17, PB8 = 0x18, PB9 = 0x19, PB10 = 0x1A, PB11 = 0x1B, PB12 = 0x1C, PB13 = 0x1D, PB14 = 0x1E, PB15 = 0x1F, PC0 = 0x20, PC1 = 0x21, PC2 = 0x22, PC3 = 0x23, PC4 = 0x24, PC5 = 0x25, PC6 = 0x26, PC7 = 0x27, PC8 = 0x28, PC9 = 0x29, PC10 = 0x2A, PC11 = 0x2B, PC12 = 0x2C, PC13 = 0x2D, PC14 = 0x2E, PC15 = 0x2F, PD0 = 0x30, PD1 = 0x31, PD2 = 0x32, PD3 = 0x33, PD4 = 0x34, PD5 = 0x35, PD6 = 0x36, PD7 = 0x37, PD8 = 0x38, PD9 = 0x39, PD10 = 0x3A, PD11 = 0x3B, PD12 = 0x3C, PD13 = 0x3D, PD14 = 0x3E, PD15 = 0x3F, PE0 = 0x40, PE1 = 0x41, PE2 = 0x42, PE3 = 0x43, PE4 = 0x44, PE5 = 0x45, PE6 = 0x46, PE7 = 0x47, PE8 = 0x48, PE9 = 0x49, PE10 = 0x4A, PE11 = 0x4B, PE12 = 0x4C, PE13 = 0x4D, PE14 = 0x4E, PE15 = 0x4F, PC2_C = 0x22, PC3_C = 0x23 };
+inline PinName digitalPinToPinName(uint32_t p) { return (PinName)p; }
+inline uint32_t pinNametoDigitalPin(PinName p) { return (uint32_t)p; }
 
 uint32_t millis();
 uint32_t micros();

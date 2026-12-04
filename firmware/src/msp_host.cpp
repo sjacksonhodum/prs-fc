@@ -11,6 +11,7 @@
 #include "settings.h"
 #include "vtx.h"
 #include "logindex.h"
+#include "boardcfg.h"
 #include "config.h"
 #include "state.h"
 #include "system.h"
@@ -30,6 +31,9 @@
 #include <string.h>
 
 using namespace proto;
+
+// The board config changed: the drivers pick up new pins at the next boot.
+static bool s_boardChanged = false;
 
 namespace {
 
@@ -228,7 +232,10 @@ void fcInfo(JsonOut& j) {
   j.key("fw").vstr(PRS_VERSION);
   j.key("api").vstr(API_VERSION);
   j.key("board").vstr(BOARD_ID);
-  j.key("boardLabel").vstr(BOARD_LABEL);
+  j.key("boardLabel").vstr(boardcfg::get().name[0] ? boardcfg::get().name : BOARD_LABEL);
+  j.key("generic").vbool(boardcfg::generic());
+  j.key("boardConfigured").vbool(boardcfg::configured());
+  j.key("target").vstr(boardcfg::get().id);
   j.key("mcu").vstr(BOARD_MCU);
   j.key("uid").vstr(uid);
   j.key("build").vstr(__DATE__ " " __TIME__);
@@ -237,7 +244,7 @@ void fcInfo(JsonOut& j) {
   j.key("configWritable").vbool(false);
   // ...except these sections and keys, which CONFIG_SET / CONFIG_SAVE accept.
   settings::writableJson(j);
-  j.key("rebootRequired").vbool(settings::needsReboot());
+  j.key("rebootRequired").vbool(settings::needsReboot() || s_boardChanged);
   j.key("imu").vstr(imu::typeName());
   j.close('}');
 }
@@ -360,11 +367,14 @@ void config(JsonOut& j, const char* only) {
     j.key("baro").open('{').key("type").vstr("DPS310").key("bus").vstr("I2C1").key("rateHz").vint(64).close('}');
     j.key("flash").open('{').key("type").vstr("W25Q128").key("bus").vstr("SPI3").close('}');
     j.close('}');
+    boardcfg::json(j);
     j.close('}');
   }
   if (want("ports")) {
     j.key("ports").open('{').key("uarts").open('[');
-    for (const auto& u : BOARD_UARTS) {
+    for (int ui = 0; ui < boardcfg::uartCount(); ui++) {
+      const BoardUart& u = *boardcfg::uartAt(ui);
+      if (u.id == boardcfg::get().gpsUart) continue;
       const char* fn = "none";
       uint32_t baud = 115200;
       if (u.id == cfg.linkUart) { fn = cfg.linkMode == LINK_MODE_MAVLINK ? "mavlink" : "lora"; baud = cfg.linkMode == LINK_MODE_MAVLINK ? MAVLINK_BAUD : LORA_BAUD; }
@@ -372,7 +382,8 @@ void config(JsonOut& j, const char* only) {
       else if (u.id == cfg.vtxUart) { fn = "vtx_smartaudio"; baud = 4800; }
       j.open('{').key("id").vint(u.id).key("function").vstr(fn).key("baud").vint(baud).key("pads").vstr(u.pads).close('}');
     }
-    j.open('{').key("id").vint(6).key("function").vstr("gps").key("baud").vint(cfg.gpsBaud).key("fixed").vbool(true).close('}');
+    if (const BoardUart* g = boardcfg::gps())
+      j.open('{').key("id").vint(g->id).key("function").vstr("gps").key("baud").vint(cfg.gpsBaud).key("fixed").vbool(true).close('}');
     j.close(']').close('}');
   }
   if (want("receiver")) {
@@ -589,6 +600,10 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       if (!strcmp(section, "osd")) {
         osd::applyJson(data);
         ok = !jsonFind(data, "canvas") || settings::applyJson("osd", data, err, sizeof err);
+      } else if (!strcmp(section, "board") && jsonFind(data, "pins")) {
+        ok = boardcfg::applyJson(jsonFind(data, "pins"), err, sizeof err) && boardcfg::save();
+        if (ok) s_boardChanged = true;
+        if (ok && jsonFind(data, "name")) ok = settings::applyJson(section, data, err, sizeof err);
       } else if (!strcmp(section, "vtx")) {
         ok = vtx::applyJson(data, err, sizeof err);
       } else if (!strcmp(section, "power")) {
@@ -598,19 +613,19 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
         ok = settings::applyJson(section, data, err, sizeof err);
       }
       if (!ok) return replyText(cmd, err[0] ? err : "bad value", true);
-      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
+      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot() || s_boardChanged).close('}');
       return replyJson(cmd, j);
     }
     case CONFIG_SAVE:
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
       if ((PDB_ENABLED && !pdb::save()) || !osd::save() || !settings::save() || !vtx::save()) return replyText(cmd, "saving to the FC's flash failed", true);
-      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
+      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot() || s_boardChanged).close('}');
       return replyJson(cmd, j);
     case CONFIG_DEFAULTS:
       if (R.fc.inFlight()) return replyText(cmd, "refused: in flight", true);
       settings::restoreDefaults();
       if (!settings::save()) return replyText(cmd, "saving to the FC's flash failed", true);
-      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot()).close('}');
+      j.open('{').key("ok").vbool(true).key("reboot").vbool(settings::needsReboot() || s_boardChanged).close('}');
       return replyJson(cmd, j);
     case COMMAND: return command((const char*)s_rx);
     case LOG_LIST: logList(j); return replyJson(cmd, j);

@@ -24,6 +24,10 @@ const opts = { device: 'fc', target: DEFAULT_TARGET, fullErase: false, verify: t
 const images = {};          // per device: { segments | data, name, hash, size }
 let espPort = null;         // the last Heltec port, reused by the settings panel
 
+// Board targets submitted by the community (targets/*.json, built into targets.json).
+let communityTargets = [];
+fetch('./targets.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : [])).then((l) => { communityTargets = l; }).catch(() => {});
+
 const RADIO_KEY = 'prs.loraRadio';
 const radioForm = { freqMHz: 915, sf: 8, bwKHz: 500, cr: 5, powerDbm: 22, net: 1, ...JSON.parse(localStorage.getItem(RADIO_KEY) || '{}') };
 
@@ -120,9 +124,13 @@ function mountFc(root, fc) {
   const usb = DfuDevice.supported();
   if (!usb) root.append(notice('WebUSB is not available in this browser, so only the simulated flasher works here. Use Chrome or Edge on desktop to flash hardware.'));
   const fileInfo = h('div');
-  const t = BOARD_TARGETS[opts.target] || { label: opts.target.replace(/_/g, ' '), mcu: 'STM32', mcuFlashBytes: 2 * 1024 * 1024 };
+  // A community target is a generic firmware plus a pin map.
+  const community = communityTargets.find((c) => c.id === opts.target);
+  const fwTarget = community?.firmware || opts.target;
+  const t = community ? { ...BOARD_TARGETS[fwTarget], label: community.label }
+    : BOARD_TARGETS[opts.target] || { label: opts.target.replace(/_/g, ' '), mcu: 'STM32', mcuFlashBytes: 2 * 1024 * 1024 };
 
-  const releases = releasePicker(opts.target, async (rel, res) => {
+  const releases = releasePicker(fwTarget, async (rel, res) => {
     setImage(rel.url.endsWith('.bin') ? binToImage(await res.arrayBuffer()) : parseHex(await res.text()), `${rel.version}`);
   });
   const [drop, fileInput] = dropzone('.hex,.bin', '.bin files are written at 0x08000000', async (f) => {
@@ -160,7 +168,7 @@ function mountFc(root, fc) {
   const boardField = h('span', { class: 'small muted' }, `${t.label} · ${t.mcu}`);
   loadReleases().then((list) => {
     boardField.replaceWith(targetPicker({
-      value: opts.target, releases: list, detected,
+      value: opts.target, releases: list, community: communityTargets, detected,
       onChange: (id) => { opts.target = id; opts.targetPicked = true; delete images.fc; fill(root); mountFc(root, fc); },
     }));
   });
@@ -248,6 +256,12 @@ function mountFc(root, fc) {
       await dev.leave(lo);
       setProgress('Done', 1);
       L(`Flashed ${image.name} successfully.`);
+      if (community) {
+        try { localStorage.setItem('prs.pendingBoard', JSON.stringify(community)); } catch {}
+        L(`Connect when it restarts: the configurator applies the ${community.label} pins, then reboots the board once.`);
+      } else if (t.generic) {
+        L('This is the generic firmware: connect, then fill in Ports & modules → Board pins (or import them from Betaflight) and save.');
+      }
       toast('Firmware flashed', 'ok');
       report(true);
     } catch (e) {

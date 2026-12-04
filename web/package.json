@@ -4,14 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "predev": "node scripts/check-node.mjs",
+    "predev": "node scripts/check-node.mjs && node scripts/targets.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/check-node.mjs",
+    "prebuild": "node scripts/check-node.mjs && node scripts/targets.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
     "conformance": "node scripts/conformance.mjs",
-    "firmware:release": "node scripts/firmware-release.mjs"
+    "firmware:release": "node scripts/firmware-release.mjs",
+    "targets": "node scripts/targets.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

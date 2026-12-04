@@ -3,6 +3,7 @@
 #include "config.h"
 #include "json_util.h"
 #include "settings_store.h"
+#include "boardcfg.h"
 #include "flight.h"
 #include <stdio.h>
 #include <stddef.h>
@@ -20,9 +21,17 @@ Settings defaults() {
   s.version = LAYOUT;
   strncpy(s.craftName, CRAFT_NAME, sizeof s.craftName - 1);
   s.linkMode = LINK_MODE;
-  s.linkUart = LINK_UART;
-  s.osdUart = OSD_UART;
-  s.vtxUart = VTX_UART;
+  // Defaults from config.h, adjusted to the UARTs this board has.
+  auto firstFree = [](uint8_t not1) -> uint8_t {
+    for (int i = 0; i < boardcfg::uartCount(); i++) {
+      uint8_t id = boardcfg::uartAt(i)->id;
+      if (id != boardcfg::get().gpsUart && id != not1) return id;
+    }
+    return 0;
+  };
+  s.linkUart = boardUart(LINK_UART) ? LINK_UART : firstFree(0);
+  s.osdUart = boardUart(OSD_UART) && OSD_UART != s.linkUart ? OSD_UART : 0;
+  s.vtxUart = boardUart(VTX_UART) ? VTX_UART : 0;
   s.telemetryBps = TELEMETRY_BYTES_PER_SEC;
   s.armChannel = RC_ARM_CHANNEL;
   s.findMeChannel = RC_FINDME_CHANNEL;
@@ -37,7 +46,7 @@ Settings defaults() {
   s.landedHoldS = fc.landedMs / 1000;
   s.cells = BATTERY_CELLS;
   s.cellLowV = CELL_LOW_V;
-  s.vbatScale10 = (uint16_t)(VBAT_SCALE * 10 + 0.5f);
+  s.vbatScale10 = boardcfg::get().vbatScale;           // the board's divider (Betaflight vbat_scale)
   s.gpsBaud = GPS_BAUD;
   s.gpsRateHz = GPS_RATE_HZ;
   s.gpsUblox = GPS_CONFIGURE_UBLOX;
@@ -50,14 +59,14 @@ Settings defaults() {
   return s;
 }
 
-bool uartOk(uint8_t id) { return id == 0 || boardUart(id); }
+bool uartOk(uint8_t id) { return id == 0 || boardUart(id) || !boardcfg::uartCount(); }   // no UARTs yet: not set up
 
 // Range checks shared by every section. Returns an error message or nullptr.
 const char* validate(const Settings& s) {
   if (!s.craftName[0]) return "craft name is empty";
   for (const char* p = s.craftName; *p; p++) if (*p < 32 || *p > 126) return "craft name: use plain letters and digits";
   if (s.linkMode != LINK_MODE_LORA && s.linkMode != LINK_MODE_MAVLINK) return "unknown link mode";
-  if (!boardUart(s.linkUart)) return "link UART not available on this board";
+  if (!uartOk(s.linkUart)) return "link UART not available on this board";
   if (!uartOk(s.osdUart) || !uartOk(s.vtxUart)) return "UART not available on this board";
   if (s.osdUart && s.osdUart == s.linkUart) return "the air unit and the radio link need different UARTs";
   if (s.vtxUart && (s.vtxUart == s.linkUart || s.vtxUart == s.osdUart)) return "SmartAudio needs its own UART";
@@ -272,7 +281,8 @@ void writableJson(JsonOut& j) {
   for (const char* s : secs) j.vstr(s);
   j.close(']');
   j.key("writableKeys").open('{');
-  j.key("board").open('[').vstr("name").close(']');
+  if (boardcfg::generic()) j.key("board").open('[').vstr("name").vstr("pins").close(']');
+  else j.key("board").open('[').vstr("name").close(']');
   j.key("ports").open('[').vstr("uarts").close(']');
   j.key("receiver").open('[').vstr("protocol").vstr("arm").vstr("findMeChannel").close(']');
   j.key("flight").open('[').vstr("launchAccelG").vstr("launchHoldMs").vstr("launchAltM").vstr("burnoutAccelG")

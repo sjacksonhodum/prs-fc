@@ -45,11 +45,12 @@ void invalidate() {
 #endif
 }
 
+#if defined(STM32H7xx)
 bool eraseSector() {
   HAL_FLASH_Unlock();
   __HAL_FLASH_CLEAR_FLAG_BANK2(FLASH_FLAG_ALL_ERRORS_BANK2);   // clear bank 2 error flags
   FLASH->CR2 &= ~(FLASH_CR_PSIZE | FLASH_CR_SNB);
-  FLASH->CR2 |= FLASH_CR_SER | FLASH_VOLTAGE_RANGE_3 | (7u << FLASH_CR_SNB_Pos);
+  FLASH->CR2 |= FLASH_CR_SER | FLASH_VOLTAGE_RANGE_3 | ((uint32_t)SETTINGS_SECTOR_NUM << FLASH_CR_SNB_Pos);
   FLASH->CR2 |= FLASH_CR_START;
   uint32_t t0 = millis();
   // Bank 2 erases while the program keeps running from bank 1: feed the watchdog.
@@ -76,6 +77,35 @@ bool program(uint32_t addr, const Record& r) {
   invalidate();
   return ok;
 }
+#else
+// F4 / F7: one flash bank, so the CPU stalls while the sector erases (up to
+// a few seconds). The watchdog gets a long timeout for that moment.
+bool eraseSector() {
+  sys::watchdogStretch(true);
+  HAL_FLASH_Unlock();
+  FLASH_EraseInitTypeDef e = {};
+  e.TypeErase = FLASH_TYPEERASE_SECTORS;
+  e.Sector = SETTINGS_SECTOR_NUM;
+  e.NbSectors = 1;
+  e.VoltageRange = FLASH_VOLTAGE_RANGE_3;
+  uint32_t bad = 0;
+  bool ok = HAL_FLASHEx_Erase(&e, &bad) == HAL_OK;
+  HAL_FLASH_Lock();
+  sys::watchdogStretch(false);
+  invalidate();
+  return ok;
+}
+
+bool program(uint32_t addr, const Record& r) {
+  const uint32_t* w = (const uint32_t*)&r;
+  HAL_FLASH_Unlock();
+  bool ok = true;
+  for (uint32_t i = 0; i < REC / 4 && ok; i++) ok = HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, addr + i * 4, w[i]) == HAL_OK;
+  HAL_FLASH_Lock();
+  invalidate();
+  return ok;
+}
+#endif
 }  // namespace
 
 namespace store {
