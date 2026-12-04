@@ -11,7 +11,8 @@ The first release. Everything below is new.
 ### Flight computer (Foxeer H743)
 - Launch, burnout, apogee and landing detection, with a baro backup for launch and apogee
 - 16 MB flash log: every IMU sample in flight (1 kHz), GPS, baro, battery, and a system record
-  with power outputs, recording state, CPU load and temperatures
+  with power outputs, recording state, CPU load and temperatures. Each power-up, arm and
+  recording shows as its own log in the configurator
 - Settings changed from the configurator and saved on the board: craft name, radio link and
   UARTs, arm and find-me switches, launch and landing detection, battery, GPS, logging rates,
   telemetry rate and the DJI OSD canvas. UART changes apply after a reboot

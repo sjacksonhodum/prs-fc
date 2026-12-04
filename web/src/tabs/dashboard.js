@@ -9,7 +9,7 @@ import { gs } from '../core/gshub.js';
 import { COLS, resolve, compact, clampItem, findSpot } from '../shared/gridlayout.js';
 import { WIDGETS } from './gs-widgets.js';
 
-const KEY = 'prs.gs.layout.v1';
+const KEY = 'prs.gs.layout.v2';   // v2: everyone starts again from the Flight layout
 const ROW = 64;
 const GAP = 12;
 

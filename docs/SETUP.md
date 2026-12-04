@@ -114,9 +114,11 @@ After landing the buzzer beeps 3× every 2 s and the ground station keeps the la
 
 ## After the flight
 
-**Blackbox → Logs** lists the log on the FC. **View** plots it and opens the **replay**:
+**Blackbox → Logs** lists the logs on the FC: a new one starts at each power-up, arm and
+recording (an arm that starts recording counts once). **View** plots a log and opens the **replay**:
 play the flight back with the 3D attitude, the track on the map and the events. Export CSV,
-JSON or a KML track. Erase the log once it's saved.
+JSON or a KML track. Erasing deletes all logs at once (the flash can't erase one log on its
+own), so download the ones you want first. The FC keeps the list of the last 18 logs.
 
 ## At the field without internet
 

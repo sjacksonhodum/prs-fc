@@ -16,6 +16,7 @@
 #include "beeper.h"
 #include "settings.h"
 #include "vtx.h"
+#include "logindex.h"
 #include "flashlog.h"
 #include "logger.h"
 #include "link.h"
@@ -114,7 +115,7 @@ static void drainFlightEvents() {
                 beeper::chirp(2, 80, 100);
             }
             break;
-        case EV_LANDED: R.findMe = true; flashlog::flush(); break;
+        case EV_LANDED: R.findMe = true; flashlog::flush(); logindex::noteMaxAlt(R.fc.maxAltM()); break;
         case EV_APOGEE: flashlog::flush(); break;
         default: break;
         }
@@ -158,6 +159,7 @@ bool runCommand(const CommandMsg& c, const char* src) {
         if (c.key != DANGER_KEY) { ok = false; why = "BAD KEY"; break; }
         if (!ground) { ok = false; why = "IN FLIGHT"; break; }
         flashlog::startErase();
+        logindex::clear();
         break;
     case CMD_REBOOT:
         if (c.key != DANGER_KEY) { ok = false; why = "BAD KEY"; break; }
@@ -434,6 +436,7 @@ void setup() {
     R.baroOk = baro::begin();
     sys::watchdogKick();
     R.flashOk = flashlog::begin();
+    logindex::begin();
     sys::watchdogKick();
     R.fc.setImuHealthy(R.imuOk);
     R.fc.setBaroHealthy(R.baroOk);
@@ -460,6 +463,7 @@ void setup() {
         logger::session("WARM RESTART");
     } else {
         sys::clearSnapshot();
+        logindex::start(logindex::BOOT);    // a warm restart in flight stays in the same log
         logger::session("BOOT");
     }
 
@@ -487,6 +491,13 @@ void loop() {
         settings::flightConfig(fcfg);
         R.fc.setConfig(fcfg);
     }
+
+    // Arming and starting a recording begin a new log in the list.
+    static bool wasArmed = R.armed, wasRec = io::recording();
+    if (R.armed && !wasArmed) logindex::start(logindex::ARM);
+    if (io::recording() && !wasRec) logindex::start(logindex::RECORD);
+    wasArmed = R.armed;
+    wasRec = io::recording();
 
     serviceImu(t0);
     serviceBaro();

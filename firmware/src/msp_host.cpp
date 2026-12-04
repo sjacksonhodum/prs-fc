@@ -10,6 +10,7 @@
 #include "version.h"
 #include "settings.h"
 #include "vtx.h"
+#include "logindex.h"
 #include "config.h"
 #include "state.h"
 #include "system.h"
@@ -452,22 +453,43 @@ void config(JsonOut& j, const char* only) {
   j.close('}');
 }
 
+// t_ms of a record (every record type keeps it at byte 2).
+static uint32_t recordTime(uint32_t index, bool& ok) {
+  uint8_t r[64];
+  ok = flashlog::readRecord(index, r);
+  return ok ? (uint32_t)r[2] | (r[3] << 8) | (r[4] << 16) | ((uint32_t)r[5] << 24) : 0;
+}
+
 void logList(JsonOut& j) {
-  uint32_t written = flashlog::usedRecords() - flashlog::queued();
   j.open('{');
   j.key("used").vint(flashlog::usedRecords() * logrec::REC_SIZE);
   j.key("total").vint(flashlog::capacityRecords() * logrec::REC_SIZE);
   j.key("active").vnull();
   j.key("format").vstr("prs3-logrec64");
+  j.key("eraseAll").vbool(true);                  // the flash only erases as a whole
   j.key("logs").open('[');
-  if (written) {
+  static const char* const REASON[] = {"Power-up", "Armed", "Recording"};
+  for (int i = 0; i < logindex::count(); i++) {
+    uint32_t first, records, unixTime;
+    uint8_t reason;
+    float maxAlt;
+    if (!logindex::get(i, first, records, reason, unixTime, maxAlt) || !records) continue;
+    char name[24];
+    snprintf(name, sizeof name, "LOG%03d", i + 1);
     j.open('{');
-    j.key("id").vint(1);
-    j.key("name").vstr("FLASH");
-    j.key("created").vnull();
-    j.key("size").vint(written * logrec::REC_SIZE);
-    j.key("durationS").vnull();
-    j.key("maxAlt").vnum(R.fc.maxAltM(), 1);
+    j.key("id").vint(i + 1);
+    j.key("name").vstr(name);
+    j.key("reason").vstr(reason < 3 ? REASON[reason] : "Log");
+    j.key("created");
+    if (unixTime) j.vint((long)unixTime).raw("000"); else j.vnull();   // ms since 1970
+    j.key("size").vint(records * logrec::REC_SIZE);
+    bool ok1, ok2;
+    uint32_t t0 = recordTime(first, ok1), t1 = recordTime(first + records - 1, ok2);
+    j.key("durationS");
+    if (ok1 && ok2 && t1 >= t0) j.vnum((t1 - t0) / 1000.0, 1); else j.vnull();
+    bool last = i == logindex::count() - 1;
+    j.key("maxAlt");
+    if (maxAlt > 0) j.vnum(maxAlt, 1); else if (last && R.fc.maxAltM() > 0) j.vnum(R.fc.maxAltM(), 1); else j.vnull();
     j.key("format").vstr("prs3-logrec64");
     j.close('}');
   }
@@ -600,7 +622,16 @@ void handle(uint16_t cmd, const uint8_t* p, uint16_t n) {
       if (off % logrec::REC_SIZE) return replyText(cmd, "offset must be a multiple of 64", true);
       if (len > 4096) len = 4096;
       static uint8_t buf[4096];
+      // Offsets are within the log asked for (LOG_LIST ids, 1 = oldest).
+      uint16_t id = p[0] | (p[1] << 8);
+      uint32_t base = 0, records = flashlog::usedRecords(), ut;
+      uint8_t rr;
+      float ma;
+      if (!logindex::get(id - 1, base, records, rr, ut, ma) && logindex::count()) return replyText(cmd, "no such log", true);
       uint32_t first = off / logrec::REC_SIZE, got = 0;
+      if (first >= records) return reply(cmd, buf, 0);
+      if (len / logrec::REC_SIZE > records - first) len = (records - first) * logrec::REC_SIZE;
+      first += base;
       for (uint32_t i = 0; i < len / logrec::REC_SIZE; i++) {
         if (!flashlog::readRecord(first + i, buf + got)) break;
         got += logrec::REC_SIZE;
