@@ -1,7 +1,14 @@
 # Porting to another flight controller
 
-PRS-FC runs on the Foxeer H743 today. More boards are planned, and ports from the
-community are welcome. This guide covers what changes per board and how to test a port.
+PRS-FC runs on the Foxeer H743, and on most F405, F411, F722, F745 and H743 boards through
+the generic firmwares.
+
+**Start with a custom board, not a port.** If your board has an SPI IMU, an I2C barometer
+and SPI flash, flash the generic firmware for its MCU, import the pins from Betaflight and
+submit it as a target: no code, no compiler. See [CUSTOM_TARGETS.md](CUSTOM_TARGETS.md).
+
+This guide is for what a target file can't do: a new MCU family, a new sensor driver, SPI
+baros, SD-card logging, or a board with its own hardware (like the PRS power board).
 
 If you'd rather ask for a board than port it, use **Request a board** in the configurator
 (Settings, the welcome page or the flasher), or open a
@@ -17,10 +24,12 @@ If you'd rather ask for a board than port it, use **Request a board** in the con
 | Log storage | SPI NOR flash (W25Qxx) | | SD card only (new backend) |
 | OSD | AT7456E analog, or none (DJI MSP needs no chip) | | |
 
-H7 boards share the clock setup, cache handling, flash layout and DFU address with the
-Foxeer, so most of a port is the pin map. F7 and F4 boards also need the MCU-specific parts
-below. F4 boards have less RAM: lower `LOG_PRETRIGGER_MS` in `config.h` (the pre-launch
-buffer takes 64 bytes per millisecond).
+The clock setup, flash layout, settings sector and DFU address for the F405, F411, F722,
+F745 and H743 are done (`include/boards/generic.h`, `src/clock_f4f7.c`, `src/system.cpp`,
+`src/settings_store.cpp`), and the pin map is a board config, so on those MCUs "Some work"
+above means a driver, not a port. F4 boards have less RAM: the generic F4 envs lower
+`LOG_PRETRIGGER_MS` and `FLASHLOG_QUEUE` in `platformio.ini` (the pre-launch buffer takes
+64 bytes per millisecond).
 
 ## What is board-specific
 

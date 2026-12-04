@@ -1,0 +1,41 @@
+{
+  "build": {
+    "core": "stm32",
+    "cpu": "cortex-m7",
+    "extra_flags": "-DSTM32F7 -DSTM32F7xx -DSTM32F722xx",
+    "f_cpu": "216000000L",
+    "framework_extra_flags": {
+      "arduino": "-DARDUINO_GENERIC_F722RETX"
+    },
+    "mcu": "stm32f722ret6",
+    "product_line": "STM32F722xx",
+    "variant": "STM32F7xx/F722R(C-E)T_F730R8T_F732RET",
+    "arduino": {
+      "variant_h": "variant_generic.h"
+    }
+  },
+  "debug": {
+    "jlink_device": "STM32F722RE",
+    "openocd_target": "stm32f7x",
+    "svd_path": "STM32F7x2.svd"
+  },
+  "frameworks": [
+    "arduino",
+    "stm32cube"
+  ],
+  "name": "Generic STM32F722RE flight controller",
+  "upload": {
+    "maximum_ram_size": 262144,
+    "maximum_size": 524288,
+    "protocol": "dfu",
+    "protocols": [
+      "dfu",
+      "stlink",
+      "jlink",
+      "cmsis-dap"
+    ],
+    "offset_address": "0x08000000"
+  },
+  "url": "https://www.st.com",
+  "vendor": "Generic"
+}

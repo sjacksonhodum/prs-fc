@@ -15,6 +15,7 @@
 #include "power.h"
 #include "beeper.h"
 #include "settings.h"
+#include "boardcfg.h"
 #include "vtx.h"
 #include "logindex.h"
 #include "flashlog.h"
@@ -425,6 +426,7 @@ void setup() {
     beeper::begin();
     Serial.begin(115200);                  // USB CDC (doesn't block without a host)
 
+    boardcfg::begin();                     // the board's pins, before any driver starts
     settings::begin();                     // saved settings, before anything reads them
     FlightConfig fcfg;
     settings::flightConfig(fcfg);

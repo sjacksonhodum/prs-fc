@@ -3,3 +3,4 @@ dist/
 .DS_Store
 public/firmware/*.bin
 public/firmware/releases.json
+public/targets.json

@@ -1,0 +1,23 @@
+{
+  "id": "EXAMPLEF405",
+  "name": "Example F405",
+  "mcu": "STM32F405",
+  "firmware": "GENERIC_F405",
+  "status": "community",
+  "tested_by": "your-github-name",
+  "notes": "What was tested: sensors, log flash, GPS on UART6, LoRa on UART1.",
+  "pins": {
+    "id": "EXAMPLEF405",
+    "name": "Example F405",
+    "imuSck": "PA5", "imuMiso": "PA6", "imuMosi": "PA7", "imuCs": "PA4", "imuAlign": 0,
+    "baroSda": "PB9", "baroScl": "PB8", "baroType": "auto",
+    "flashSck": "PC10", "flashMiso": "PC11", "flashMosi": "PC12", "flashCs": "PA15",
+    "osdSck": null, "osdMiso": null, "osdMosi": null, "osdCs": null,
+    "beeper": "PB4", "beeperInverted": false,
+    "led": "PC13", "ledInverted": true,
+    "vbat": "PC1", "curr": null, "vbatScale": 110,
+    "gpsUart": 6,
+    "uarts": [{ "id": 1, "rx": "PA10", "tx": "PA9" }, { "id": 6, "rx": "PC7", "tx": "PC6" }],
+    "pads": [{ "name": "M1", "pin": "PB0" }, { "name": "M2", "pin": "PB1" }]
+  }
+}

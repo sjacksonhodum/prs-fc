@@ -21,6 +21,7 @@ import blackbox from './blackbox.js';
 import logs from './logs.js';
 import cli from './cli.js';
 import flasher from './flasher.js';
+import pins from './pins.js';
 import settings from './settings.js';
 import { composite } from './composite.js';
 
@@ -31,7 +32,7 @@ blackbox.title = 'Logging setup';
 const preflight = composite({ id: 'preflight', title: 'Pre-flight', icon: 'checklist', subs: [['checklist', 'Checklist', checklist], ['setup', 'Board setup', setup]] });
 const link = composite({ id: 'link', title: 'Link', icon: 'receiver', subs: [['receiver', 'Radio', receiver], ['telemetry', 'Telemetry', telemetry]] });
 const sensors = composite({ id: 'sensors', title: 'Sensors', icon: 'imu', subs: [['imu', 'IMU', imu], ['baro', 'Barometer', baro], ['gps', 'GPS', gps]] });
-const hardware = composite({ id: 'hardware', title: 'Ports & modules', icon: 'ports', subs: [['modules', 'Modules', modules], ['ports', 'Ports & buses', ports]] });
+const hardware = composite({ id: 'hardware', title: 'Ports & modules', icon: 'ports', subs: [['modules', 'Modules', modules], ['ports', 'Ports & buses', ports], ['pins', 'Board pins', pins]] });
 const outputs = composite({ id: 'outputs', title: 'Outputs', icon: 'led', subs: [['servos', 'Servos', servos], ['leds', 'LEDs', leds], ['beeper', 'Beeper', beeper]] });
 const data = composite({ id: 'data', title: 'Blackbox', icon: 'blackbox', offline: true, subs: [['logs', 'Logs', logs], ['blackbox', 'Logging setup', blackbox]] });
 

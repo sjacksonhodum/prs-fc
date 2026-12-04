@@ -1,4 +1,7 @@
 #include "pdb.h"
+#include "config.h"
+
+#if PDB_ENABLED
 #include "json_util.h"
 #include "settings_store.h"
 
@@ -171,3 +174,25 @@ bool applyRailsJson(const char* js, char* err, size_t cap) {
 bool save() { return store::save(KIND, &s_cfg, sizeof s_cfg); }
 
 }  // namespace pdb
+
+#else  // no power board on this build: nothing to switch
+
+namespace pdb {
+static const Channel kNone = {"", "", 0, 0};
+void earlyInit() {}
+void begin() {}
+void set(int, bool) {}
+bool get(int) { return false; }
+uint8_t mask() { return 0; }
+const Channel& channel(int) { return kNone; }
+const char* padName(int) { return ""; }
+const char* pinName(int) { return ""; }
+void onRecording(bool) {}
+uint8_t recordChannels() { return 0; }
+void recordList(char* out, size_t cap) { if (cap) out[0] = 0; }
+void railsJson(JsonOut&) {}
+bool applyRailsJson(const char*, char* err, size_t cap) { snprintf(err, cap, "no power board on this build"); return false; }
+bool save() { return true; }
+}
+
+#endif

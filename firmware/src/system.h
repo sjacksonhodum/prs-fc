@@ -13,6 +13,7 @@ uint16_t bootCount();
 
 void watchdogBegin(uint32_t timeoutMs);
 void watchdogKick();
+void watchdogStretch(bool on);   // long timeout around a blocking flash erase (F4 / F7)
 
 // Warm-restart snapshot in RTC backup registers.
 void saveSnapshot(const FlightComputer::Snapshot& s);

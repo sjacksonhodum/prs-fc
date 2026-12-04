@@ -6,3 +6,4 @@ test/host/msp_host_test
 tools/ground/flights/
 __pycache__/
 backups/
+test/host/msp_generic_test

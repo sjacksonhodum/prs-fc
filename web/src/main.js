@@ -262,11 +262,30 @@ fc.on('connected', (info) => {
     }, d));
   }
   mount(state.tab === 'flasher' && !state.auto ? 'preflight' : state.tab || 'preflight');
+  applyPendingBoard(info);
   loadReleases().then(() => {
     const u = paintUpdate();
     if (u) toast(`Firmware ${shortVersion(u.latest.version)} is available for this board. Click Update in the header.`, 'info', 7000);
   });
 });
+
+// Just flashed a community target: give the generic firmware its pins.
+async function applyPendingBoard(info) {
+  let want;
+  try { want = JSON.parse(localStorage.getItem('prs.pendingBoard')); } catch {}
+  if (!want || fc.sim || !info.generic || info.board !== want.firmware) return;
+  localStorage.removeItem('prs.pendingBoard');
+  if (info.target === want.id) return;
+  if (!(await confirmDialog({ title: `Set up as ${want.label}?`, body: `This board runs the generic ${want.mcu} firmware. Apply the ${want.label} pin map and reboot?`, confirm: 'Apply and reboot' }))) return;
+  try {
+    fc.set('board.pins', structuredClone(want.pins));
+    await fc.saveSection('board');
+    toast(`${want.label} pins saved. Rebooting…`, 'ok');
+    await fc.reboot(false).catch(() => {});
+  } catch (e) {
+    toast(`Could not apply the pins: ${e.message}`, 'error', 6000);
+  }
+}
 
 fc.on('disconnected', ({ dfu }) => {
   track('disconnect', dfu ? 'dfu' : state.userDisconnect ? 'user' : 'lost', { seconds: Math.round((Date.now() - state.connectedAt) / 1000) });

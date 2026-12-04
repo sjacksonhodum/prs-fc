@@ -11,15 +11,25 @@ static bool s_phaseOn = false;
 static uint32_t s_phaseMs = 0;
 static uint32_t s_lastPatternMs = 0;
 
-static void out(bool on) { digitalWrite(BEEPER_PIN, on ? HIGH : LOW); }
+#include "boardcfg.h"
+
+static uint32_t s_beeper = NC, s_led = NC;
+static bool s_beepInv = false, s_ledInv = true;
+static void out(bool on) { if (s_beeper != (uint32_t)NC) digitalWrite(s_beeper, (on != s_beepInv) ? HIGH : LOW); }
+static void ledOut(bool on) { if (s_led != (uint32_t)NC) digitalWrite(s_led, (on != s_ledInv) ? HIGH : LOW); }
 
 namespace beeper {
 
 void begin() {
-    pinMode(BEEPER_PIN, OUTPUT);
+    const auto& b = boardcfg::get();
+    s_beeper = boardcfg::pin(b.beeper);
+    s_led = boardcfg::pin(b.led);
+    s_beepInv = b.beeperInverted;
+    s_ledInv = b.ledInverted;
+    if (s_beeper != (uint32_t)NC) pinMode(s_beeper, OUTPUT);
     out(false);
-    pinMode(LED_PIN, OUTPUT);
-    digitalWrite(LED_PIN, HIGH);
+    if (s_led != (uint32_t)NC) pinMode(s_led, OUTPUT);
+    ledOut(false);
 }
 
 void chirp(uint8_t count, uint16_t onMs, uint16_t offMs) {
@@ -74,7 +84,7 @@ void poll() {
     default: period = 250;
     }
     bool led = (!R.imuOk || !R.baroOk) ? true : ((now / period) % 2 == 0);
-    digitalWrite(LED_PIN, led ? LOW : HIGH);
+    ledOut(led);
 }
 
 }  // namespace beeper

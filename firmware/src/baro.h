@@ -1,5 +1,5 @@
-// Infineon DPS310 barometer on I2C1 (address 0x76, 0x77 tried as fallback).
-// Pressure 64 Hz x4 oversampling, temperature 16 Hz. Includes I2C bus
+// Barometer on the board config's I2C pins: DPS310 / SPL06 (64 Hz, x4) or
+// BMP280 / BME280 (~45 Hz), addresses 0x76 and 0x77. Includes I2C bus
 // recovery (clocks out a stuck slave) and re-initialisation on failure.
 #pragma once
 #include <Arduino.h>
@@ -13,4 +13,5 @@ uint32_t errors();
 void recoverBus();
 uint8_t coefSrc();
 uint8_t productId();
+const char* typeName();
 }

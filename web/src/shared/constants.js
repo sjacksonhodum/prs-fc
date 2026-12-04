@@ -114,6 +114,33 @@ export const BOARD_TARGETS = {
   },
 };
 
+// Generic firmware: one per MCU; the pins come from the board config on the FC
+// (Ports & modules > Board pins). registerBoard() fills these in on connect.
+const GENERIC = (mcu, flash) => ({ label: `Custom ${mcu} board`, mcu, mcuFlashBytes: flash, uarts: [], fixed: true, generic: true,
+  flashBytes: 16 * 1024 * 1024, sensors: { imu: { type: 'auto', bus: 'SPI' }, baro: { type: 'auto', bus: 'I2C' }, osd: 'MSP DisplayPort' },
+  uartDefaults: {}, uartPads: {}, pins: [], motorPads: [], extraPads: [], fixedPins: {} });
+Object.assign(BOARD_TARGETS, {
+  GENERIC_F405: GENERIC('STM32F405', 1024 * 1024),
+  GENERIC_F411: GENERIC('STM32F411', 512 * 1024),
+  GENERIC_F722: GENERIC('STM32F722', 512 * 1024),
+  GENERIC_F745: GENERIC('STM32F745', 1024 * 1024),
+  GENERIC_H743: GENERIC('STM32H743', 2 * 1024 * 1024),
+});
+
+// A generic board's real UARTs, pads and fixed pins, from its board config.
+export function registerBoard(target, pins) {
+  const t = BOARD_TARGETS[target];
+  if (!t?.generic || !pins) return;
+  if (pins.name) t.label = pins.name;
+  t.uarts = (pins.uarts || []).map((u) => u.id);
+  t.uartPads = Object.fromEntries((pins.uarts || []).map((u) => [u.id, `T${u.id}/R${u.id} (${u.tx}/${u.rx})`]));
+  t.uartDefaults = pins.gpsUart ? { [pins.gpsUart]: 'gps' } : {};
+  t.motorPads = (pins.pads || []).filter((p) => /^M\d/.test(p.name)).map((p) => [p.name, p.pin, 'timer']);
+  t.extraPads = (pins.pads || []).filter((p) => !/^M\d/.test(p.name)).map((p) => [p.name, p.pin, 'timer']);
+  t.fixedPins = { beeper: pins.beeper || '', statusLed: pins.led || '', vbat: pins.vbat || '', current: pins.curr || '' };
+  t.servoPins = t.motorPads.map(([, pin]) => pin);
+}
+
 // Configs from older builds may name boards that no longer exist.
 export const boardTarget = (t) => (t in BOARD_TARGETS ? t : DEFAULT_TARGET);
 
