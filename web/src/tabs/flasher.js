@@ -200,7 +200,7 @@ function mountFc(root, fc) {
     prog.clear();
     let dev;
     const t0 = Date.now();
-    const done = (ok) => track('flash', 'fc', { method: opts.simulated ? 'sim' : 'dfu', ok, seconds: Math.round((Date.now() - t0) / 1000), fw: image.name?.slice(0, 40) });
+    const report = (ok) => track('flash', 'fc', { method: opts.simulated ? 'sim' : 'dfu', ok, seconds: Math.round((Date.now() - t0) / 1000), fw: image.name?.slice(0, 40) });
     try {
       if (opts.simulated) {
         if (fc.connected && fc.sim && !opts.manual) {
@@ -249,13 +249,13 @@ function mountFc(root, fc) {
       setProgress('Done', 1);
       L(`Flashed ${image.name} successfully.`);
       toast('Firmware flashed', 'ok');
-      done(true);
+      report(true);
     } catch (e) {
       if (e.name === 'NotFoundError') {
         L('No device selected.');
         setProgress('Cancelled', null);
       } else {
-        done(false);
+        report(false);
         L(`ERROR: ${e.message}`);
         setProgress('Failed', null);
         toast(`Flashing failed: ${e.message}`, 'error', 6000);
@@ -369,7 +369,7 @@ function mountEsp(root, device, fc, ctx) {
     prog.clear();
     if (overFc) return flashOverFc(img).finally(() => (flashBtn.disabled = !images[device]));
     const t0 = Date.now();
-    const done = (ok) => track('flash', device, { method: 'usb', ok, seconds: Math.round((Date.now() - t0) / 1000) });
+    const report = (ok) => track('flash', device, { method: 'usb', ok, seconds: Math.round((Date.now() - t0) / 1000) });
     try {
       L('Select the Heltec\'s port (CP2102 / "USB to UART") in the browser prompt.');
       const port = await navigator.serial.requestPort();
@@ -378,13 +378,13 @@ function mountEsp(root, device, fc, ctx) {
       setProgress('Done', 1);
       L(`Flashed ${img.name}. Set the radio settings below (both radios must match).`);
       toast('Radio flashed', 'ok');
-      done(true);
+      report(true);
     } catch (e) {
       if (e.name === 'NotFoundError') {
         L('No port selected.');
         setProgress('Cancelled', null);
       } else {
-        done(false);
+        report(false);
         L(`ERROR: ${e.message}`);
         setProgress('Failed', null);
         toast(`Flashing failed: ${e.message}`, 'error', 6000);
@@ -410,7 +410,7 @@ function mountEsp(root, device, fc, ctx) {
   async function flashOverFc(img) {
     let con;
     const t0 = Date.now();
-    const done = (ok) => track('flash', 'rocket', { method: con?.transport.constructor.name === 'FcBridgeTransport' ? 'fc-bridge' : 'fc-passthrough', ok, seconds: Math.round((Date.now() - t0) / 1000), lost: con?.otaStats?.lost, crc: con?.otaStats?.crc });
+    const report = (ok) => track('flash', 'rocket', { method: con?.transport.constructor.name === 'FcBridgeTransport' ? 'fc-bridge' : 'fc-passthrough', ok, seconds: Math.round((Date.now() - t0) / 1000), lost: con?.otaStats?.lost, crc: con?.otaStats?.crc });
     try {
       const app = espAppImage(img.data);
       setProgress('Connecting', null);
@@ -437,9 +437,9 @@ function mountEsp(root, device, fc, ctx) {
       setProgress('Done', 1);
       L(after ? `Radio back up: firmware ${after.fw}, settings kept.` : 'Done. The radio did not answer yet; it may still be starting.');
       toast('Rocket radio updated', 'ok');
-      done(true);
+      report(true);
     } catch (e) {
-      done(false);
+      report(false);
       L(`ERROR: ${e.message}`);
       if (/No reply/.test(e.message) && con) {
         // Is the radio still there? A short command tells a dead radio from lost long lines.
