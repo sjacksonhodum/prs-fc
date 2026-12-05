@@ -1,5 +1,6 @@
-// Barometer on the board config's I2C pins: DPS310 / SPL06 (64 Hz, x4) or
-// BMP280 / BME280 (~45 Hz), addresses 0x76 and 0x77. Includes I2C bus
+// Barometer on the board config's I2C pins, autodetected:
+//   DPS310 / SPL06 (64 Hz), BMP280 / BME280 (~45 Hz), BMP388 / BMP390 (50 Hz),
+//   BMP581 / BMP585 (50 Hz), LPS22HB / LPS22HH (75-100 Hz), MS5611 / MS5607 (~22 Hz). Includes I2C bus
 // recovery (clocks out a stuck slave) and re-initialisation on failure.
 #pragma once
 #include <Arduino.h>

@@ -218,11 +218,12 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .panel-note { color: var(--text-2); font-size: 12px; margin-bottom: 12px; }
 
 /* ---------- fields ---------- */
-.fields { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: 10px 16px; align-items: center; }
+.fields { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 10px 16px; align-items: center; }
 .field { display: contents; }
 .field-label { color: var(--text-2); display: flex; flex-direction: column; gap: 1px; }
 .field-hint { color: var(--text-3); font-size: 11px; }
-.field-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.field-control { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.field-control > .select, .field-control > .input:not(.input-num) { max-width: 100%; }
 .field-help { grid-column: 2; color: var(--text-3); font-size: 11.5px; margin-top: -6px; }
 .field-inline { display: inline-flex; align-items: center; gap: 8px; }
 .field-inline .field-label { flex-direction: row; }
@@ -264,7 +265,7 @@ textarea.input { height: auto; padding: 8px 9px; resize: vertical; }
 .switch input:disabled + .switch-track { opacity: 0.4; }
 .switch-label { color: var(--text-2); }
 
-.seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 2px; gap: 2px; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; background: var(--bg); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 2px; gap: 2px; }
 .seg-btn { border: 0; background: none; padding: 4px 10px; border-radius: 3px; color: var(--text-2); cursor: pointer; font-size: 12px; white-space: nowrap; }
 .seg-btn:hover { color: var(--text); }
 .seg-btn.active { background: var(--bg-3); color: var(--text); box-shadow: 0 0 0 1px var(--line-2); }
@@ -947,3 +948,14 @@ tr.row-conflict td { background: rgba(240, 82, 74, 0.05); }
 .replay-kv b { font-size: 15px; }
 @media (max-width: 900px) { .replay { grid-template-columns: 1fr; } }
 .tp-head { padding: 8px 8px 3px; text-transform: uppercase; letter-spacing: .04em; }
+
+/* Nothing in a panel may push past its edge */
+.panel, .panel-body { min-width: 0; }
+.panel .select { max-width: 100%; text-overflow: ellipsis; }
+.seg-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Selects and inputs in tables and the release list shrink instead of
+   pushing the table past the panel (they're compressible at width: 100%). */
+.release-pick .select { width: 100%; }
+.table td .select, .table td .input:not(.input-num):not([type="number"]) { width: 100%; min-width: 64px; }
+.table td .input[type="number"] { max-width: 80px; }
+.field-control > .row { flex-wrap: wrap; min-width: 0; max-width: 100%; }

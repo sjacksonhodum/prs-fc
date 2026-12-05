@@ -106,3 +106,13 @@ test('target files validate (targets/*.json and the example)', async () => {
   }
   assert.ok(validateTarget({ id: 'x' }).length > 3, 'nonsense is refused');
 });
+
+test('baro names from Betaflight', async () => {
+  const { baroFromBetaflight } = await import('../src/shared/bfimport.js');
+  assert.deepEqual(['BMP280', 'BME280', 'DPS310', 'SPL06', 'BMP388', 'BMP390', 'BMP581', 'MS5611', 'LPS22HB', 'LPS22DF', 'QMP6988'].map(baroFromBetaflight),
+    ['BMP280', 'BMP280', 'DPS310', 'DPS310', 'BMP388', 'BMP388', 'BMP581', 'MS5611', 'LPS22', 'auto', 'auto']);
+  const one = parseBetaflight('#define USE_BARO_BMP388\n#define I2C1_SDA_PIN PB9\n#define I2C1_SCL_PIN PB8');
+  assert.equal(one.pins.baroType, 'BMP388');
+  const several = parseBetaflight('#define USE_BARO_BMP280\n#define USE_BARO_DPS310');
+  assert.equal(several.pins.baroType, 'auto', 'boards listing several baros detect at boot');
+});

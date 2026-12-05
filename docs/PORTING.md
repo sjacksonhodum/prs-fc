@@ -18,9 +18,9 @@ If you'd rather ask for a board than port it, use **Request a board** in the con
 
 | | Easy | Some work | Hard |
 |---|---|---|---|
-| MCU | STM32H743 / H750 | STM32H723 / H725, STM32F722 / F745 | STM32F405 / F411, AT32 |
-| IMU | MPU6000, MPU6500, ICM42688P on SPI | BMI270, ICM42605 (new driver) | |
-| Baro | DPS310 on I2C | BMP280, SPL06, BMP388 (new driver) | None (no altitude) |
+| MCU | STM32F405 / F411 / F722 / F745 / H743 (base firmware) | STM32H723 / H725 / H750 | AT32, RP2350, ESP32 |
+| IMU | MPU6000/6500/9250, ICM-206xx, ICM-426xx, BMI270, BMI160, LSM6DSL/DSO/DSR on SPI | ICM-42670, LSM6DSV, BMI088 (new driver) | IMU on I2C |
+| Baro | DPS310, SPL06, BMP280, BMP388/390, BMP581/585, MS5611/5607, LPS22HB/HH on I2C | LPS22DF, QMP6988 (new driver), any baro on SPI | None (no altitude) |
 | Log storage | SPI NOR flash (W25Qxx) | | SD card only (new backend) |
 | OSD | AT7456E analog, or none (DJI MSP needs no chip) | | |
 

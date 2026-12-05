@@ -11,6 +11,9 @@ class JsonOut;
 struct BoardUart { uint8_t id; PinName rx, tx; const char* pads; };
 
 namespace boardcfg {
+// Barometer choices for the board config (0 = detect).
+constexpr const char* BARO_NAMES[] = {"auto", "DPS310", "BMP280", "BMP388", "MS5611", "LPS22", "BMP581"};
+constexpr uint8_t BARO_COUNT = sizeof(BARO_NAMES) / sizeof(BARO_NAMES[0]);
 
 constexpr uint8_t NONE = 0xFF;      // pin not connected
 constexpr int MAX_UARTS = 8, MAX_PADS = 10;
@@ -21,7 +24,7 @@ struct Pins {
   char id[20];                       // target id, e.g. "SPEEDYBEE_F405_V4" (empty: not configured)
   char name[24];                     // shown in the configurator
   uint8_t imuSck, imuMiso, imuMosi, imuCs, imuAlign;   // align: 0 board default, 1-8 Betaflight CW0..CW270FLIP
-  uint8_t baroSda, baroScl, baroType;                  // baroType: 0 auto, 1 DPS310 / SPL06, 2 BMP280 / BME280
+  uint8_t baroSda, baroScl, baroType;                  // baroType: index in boardcfg::BARO_NAMES (0 auto)
   uint8_t flashSck, flashMiso, flashMosi, flashCs;
   uint8_t osdSck, osdMiso, osdMosi, osdCs;             // AT7456E / MAX7456 analog OSD chip
   uint8_t beeper, beeperInverted, led, ledInverted;

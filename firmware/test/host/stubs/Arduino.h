@@ -105,3 +105,15 @@ inline void HAL_GPIO_Init(GPIO_TypeDef*, GPIO_InitTypeDef*) {}
 #define SYSCFG_SWITCH_PC2 0
 #define SYSCFG_SWITCH_PC2_CLOSE 0
 inline void HAL_SYSCFG_AnalogSwitchConfig(uint32_t, uint32_t) {}
+
+// GPIO (the sensor test's I2C bus recovery toggles pins)
+#define INPUT 0
+#define OUTPUT 1
+#define INPUT_PULLUP 2
+#define OUTPUT_OPEN_DRAIN 3
+#define LOW 0
+#define HIGH 1
+inline void pinMode(uint32_t, uint32_t) {}
+inline void digitalWrite(uint32_t, uint32_t) {}
+inline int digitalRead(uint32_t) { return HIGH; }
+inline void delayMicroseconds(uint32_t) {}

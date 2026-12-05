@@ -227,7 +227,15 @@ bool applyJson(const char* d, char* err, size_t errLen) {
   long v;
   if (jsonNum(d, "imuAlign", v)) p.imuAlign = (uint8_t)constrain(v, 0, 255);
   p.baroSda = pinField(d, "baroSda", p.baroSda); p.baroScl = pinField(d, "baroScl", p.baroScl);
-  if (jsonStr(d, "baroType", tmp, sizeof tmp)) p.baroType = !strcmp(tmp, "BMP280") ? 2 : !strcmp(tmp, "DPS310") || !strcmp(tmp, "SPL06") ? 1 : 0;
+  if (jsonStr(d, "baroType", tmp, sizeof tmp)) {
+    p.baroType = 0;
+    if (!strcmp(tmp, "SPL06")) p.baroType = 1;
+    else if (!strcmp(tmp, "BME280")) p.baroType = 2;
+    else if (!strcmp(tmp, "BMP390")) p.baroType = 3;
+    else if (!strcmp(tmp, "MS5607")) p.baroType = 4;
+    else if (!strcmp(tmp, "BMP585")) p.baroType = 6;
+    else for (uint8_t i = 1; i < BARO_COUNT; i++) if (!strcmp(tmp, BARO_NAMES[i])) p.baroType = i;
+  }
   p.flashSck = pinField(d, "flashSck", p.flashSck); p.flashMiso = pinField(d, "flashMiso", p.flashMiso);
   p.flashMosi = pinField(d, "flashMosi", p.flashMosi); p.flashCs = pinField(d, "flashCs", p.flashCs);
   p.osdSck = pinField(d, "osdSck", p.osdSck); p.osdMiso = pinField(d, "osdMiso", p.osdMiso);
@@ -280,7 +288,7 @@ void json(JsonOut& j) {
   pin("imuSck", p.imuSck); pin("imuMiso", p.imuMiso); pin("imuMosi", p.imuMosi); pin("imuCs", p.imuCs);
   j.key("imuAlign").vint(p.imuAlign);
   pin("baroSda", p.baroSda); pin("baroScl", p.baroScl);
-  j.key("baroType").vstr(p.baroType == 2 ? "BMP280" : p.baroType == 1 ? "DPS310" : "auto");
+  j.key("baroType").vstr(BARO_NAMES[p.baroType < BARO_COUNT ? p.baroType : 0]);
   pin("flashSck", p.flashSck); pin("flashMiso", p.flashMiso); pin("flashMosi", p.flashMosi); pin("flashCs", p.flashCs);
   pin("osdSck", p.osdSck); pin("osdMiso", p.osdMiso); pin("osdMosi", p.osdMosi); pin("osdCs", p.osdCs);
   pin("beeper", p.beeper); j.key("beeperInverted").vbool(p.beeperInverted);

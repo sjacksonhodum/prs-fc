@@ -4,7 +4,7 @@ import { h, fill, download } from '../ui/dom.js';
 import { panel, field, button, toggle, select } from '../ui/components.js';
 import { pageHeader, notice } from '../ui/page.js';
 import { toast, confirmDialog } from '../ui/toast.js';
-import { parseBetaflight, lintPins, emptyPins, normPin, ALIGNS } from '../shared/bfimport.js';
+import { parseBetaflight, lintPins, emptyPins, normPin, ALIGNS, BAROS } from '../shared/bfimport.js';
 import { BOARD_TARGETS } from '../shared/constants.js';
 import { targetFile, openSubmit, pinSummary } from '../ui/submitboard.js';
 
@@ -100,7 +100,7 @@ export default {
               field('Alignment', select({ value: p.imuAlign, disabled: !editable, options: ALIGNS.map((a, i) => [i, a]), onChange: (v) => { p.imuAlign = Number(v); } }),
                 { help: 'Betaflight\'s gyro_1_sensor_align. It only changes which way roll and pitch read: the rocket\'s long axis is learned on the pad.' })),
             title.startsWith('Baro') && h('div', { class: 'fields', style: { marginTop: '8px' } },
-              field('Chip', select({ value: p.baroType, disabled: !editable, options: [['auto', 'Detect'], ['DPS310', 'DPS310 / SPL06'], ['BMP280', 'BMP280 / BME280']], onChange: (v) => { p.baroType = v; } }))),
+              field('Chip', select({ value: p.baroType, disabled: !editable, options: BAROS, onChange: (v) => { p.baroType = v; } }))),
             title === 'Other' && h('div', { class: 'fields', style: { marginTop: '8px' } },
               field('Beeper inverted', toggle({ value: p.beeperInverted, disabled: !editable, onChange: (v) => { p.beeperInverted = v; } }), { help: 'Betaflight beeper_inversion = ON' }),
               field('LED active low', toggle({ value: p.ledInverted, disabled: !editable, onChange: (v) => { p.ledInverted = v; } })),

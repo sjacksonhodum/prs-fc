@@ -1,5 +1,5 @@
 // Community board targets (targets/*.json): one generic firmware + a pin map.
-import { PIN_KEYS, MCUS, lintPins, normPin } from './bfimport.js';
+import { PIN_KEYS, MCUS, BAROS, lintPins, normPin } from './bfimport.js';
 
 // Problems with a target file; empty when it can be merged.
 export function validateTarget(t, fileName) {
@@ -14,6 +14,7 @@ export function validateTarget(t, fileName) {
   const p = t.pins;
   if (!p || typeof p !== 'object') return [...errs, 'pins missing'];
   if (p.id !== t.id) errs.push('pins.id must equal id');
+  if (p.baroType != null && !BAROS.some(([v]) => v === p.baroType)) errs.push(`pins.baroType must be one of ${BAROS.map(([v]) => v).join(', ')}`);
   for (const k of PIN_KEYS) if (p[k] != null && normPin(p[k]) !== p[k]) errs.push(`pins.${k}: "${p[k]}" is not a pin like PA4`);
   for (const u of p.uarts || []) if (!(u.id >= 1 && u.id <= 8) || normPin(u.rx) !== u.rx || normPin(u.tx) !== u.tx) errs.push(`pins.uarts: bad entry ${JSON.stringify(u)}`);
   for (const pd of p.pads || []) if (!/^[A-Z0-9]{1,3}$/.test(pd.name || '') || normPin(pd.pin) !== pd.pin) errs.push(`pins.pads: bad entry ${JSON.stringify(pd)}`);

@@ -29,7 +29,7 @@ The first release. Everything below is new.
 ### Custom boards (STM32F405, F411, F722, F745, H743)
 - Base firmware for each MCU (its own section in the flasher, with a how-to popup): flash it, import the pins from Betaflight's `diff all` or a
   board's `config.h` on **Ports & modules → Board pins**, save, reboot. No compiling
-- BMP280 / BME280 barometers, and ICM-20602/20689 IMUs alongside the MPU6000 family
+- More sensors, detected at boot. IMUs: BMI270, BMI160, LSM6DSL/DSO/DSR, ICM-42605/42622/42686-P, IIM-42652, ICM-20601/20608/20690, MPU9250. Barometers: BMP280/BME280, BMP388/390, BMP581/585, MS5611/5607, LPS22HB/HH
 - Board targets: submit a working board from the configurator (it reminds you once the board is set up, showing the pin definitions it will send); merged targets appear in the
   flasher's board search and their pins are applied after flashing
 - Compiled and tested on the PC only so far: bench-test before flying

@@ -3,7 +3,7 @@ SRC_DIR := ../../lib/RocketCore/src
 SRCS := test_core.cpp $(wildcard $(SRC_DIR)/*.cpp)
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -I$(SRC_DIR) -fsanitize=address,undefined
 
-all: run msp generic
+all: run msp generic sensors
 
 test_core: $(SRCS) $(wildcard $(SRC_DIR)/*.h)
 	$(CXX) $(CXXFLAGS) $(SRCS) -o $@ -lm
@@ -31,3 +31,9 @@ msp_generic_test: $(MSP_SRCS) ../../src/*.h ../../include/*.h ../../include/boar
 
 generic: msp_generic_test
 	node check_generic.mjs
+
+sensors_test: sensors_test.cpp ../../src/baro.cpp ../../src/boardcfg.cpp ../../src/*.h stubs/Arduino.h stubs/Wire.h
+	$(CXX) -std=gnu++17 -O1 -Wall -Wno-unused-parameter -fsanitize=address,undefined -DBOARD_FOXEER_H743 -Istubs -I../../include -I../../src sensors_test.cpp ../../src/baro.cpp ../../src/boardcfg.cpp -o $@ -lm
+
+sensors: sensors_test
+	./sensors_test

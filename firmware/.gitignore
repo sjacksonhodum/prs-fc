@@ -7,3 +7,4 @@ tools/ground/flights/
 __pycache__/
 backups/
 test/host/msp_generic_test
+test/host/sensors_test

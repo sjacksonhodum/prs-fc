@@ -22,10 +22,21 @@ flashing.
 
 ## What a board needs
 
-- An **SPI IMU**: MPU6000, MPU6500, ICM-20602 / 20608 / 20689 or ICM-42688-P. BMI270 and
-  ICM-42605 boards aren't supported yet (the CLI command `probe` shows which chip a board has)
-- An **I2C barometer**: DPS310, SPL06, BMP280 or BME280. Boards with the baro on SPI aren't
-  supported yet.
+- An **SPI IMU**, detected at boot:
+  - MPU6000, MPU6500, MPU9250 / 9255
+  - ICM-20600 / 20601 / 20602 / 20608 / 20689 / 20690
+  - ICM-42688-P, ICM-42605, ICM-42622, ICM-42686-P, IIM-42652
+  - BMI270, BMI160
+  - LSM6DSL, LSM6DSO / DSOX, LSM6DSR, ISM330DHCX
+
+  The CLI command `probe` shows the chip's ID if it isn't detected.
+- An **I2C barometer**, detected at boot (or pick it on Board pins):
+  - DPS310, SPL06
+  - BMP280 / BME280, BMP388 / BMP390, BMP581 / BMP585
+  - MS5611 / MS5607
+  - LPS22HB / LPS22HH
+
+  Not yet: LPS22DF, QMP6988, and baros on SPI.
 - **Onboard SPI flash** for logs (W25Q, at least 8 MB recommended). Without it the board
   flies, but nothing is logged.
 - An **8 MHz crystal** (almost every flight controller has one; others run from the internal
