@@ -6,6 +6,20 @@ export const PIN_KEYS = ['imuSck', 'imuMiso', 'imuMosi', 'imuCs', 'baroSda', 'ba
   'osdSck', 'osdMiso', 'osdMosi', 'osdCs', 'beeper', 'led', 'vbat', 'curr'];
 export const ALIGNS = ['Board default', 'CW0', 'CW90', 'CW180', 'CW270', 'CW0 flip', 'CW90 flip', 'CW180 flip', 'CW270 flip'];
 const ALIGN_BY_NAME = { CW0: 1, CW90: 2, CW180: 3, CW270: 4, CW0FLIP: 5, CW90FLIP: 6, CW180FLIP: 7, CW270FLIP: 8 };
+// Barometer choices (firmware boardcfg::BARO_NAMES); 'auto' detects.
+export const BAROS = [['auto', 'Detect'], ['DPS310', 'DPS310 / SPL06'], ['BMP280', 'BMP280 / BME280'], ['BMP388', 'BMP388 / BMP390'],
+  ['BMP581', 'BMP581 / BMP585'], ['MS5611', 'MS5611 / MS5607'], ['LPS22', 'LPS22HB / LPS22HH']];
+// Betaflight baro name -> ours (LPS22DF and QMP6988 aren't supported: detect).
+export function baroFromBetaflight(v) {
+  const s = String(v).toUpperCase();
+  if (/BMP2[89]0|BME280/.test(s)) return 'BMP280';
+  if (/DPS310|SPL06/.test(s)) return 'DPS310';
+  if (/BMP3[89]\d/.test(s)) return 'BMP388';
+  if (/BMP58\d/.test(s)) return 'BMP581';
+  if (/MS56\d\d/.test(s)) return 'MS5611';
+  if (/LPS22(HB|HH)/.test(s)) return 'LPS22';
+  return 'auto';
+}
 export const MCUS = { STM32F405: 'GENERIC_F405', STM32F411: 'GENERIC_F411', STM32F722: 'GENERIC_F722', STM32F745: 'GENERIC_F745', STM32H743: 'GENERIC_H743' };
 
 export function emptyPins() {
@@ -31,6 +45,7 @@ function mcuOf(text) {
 export function parseBetaflight(text) {
   const pins = emptyPins();
   const spi = {}, i2c = {}, uartTx = {}, uartRx = {}, motors = [];
+  const baros = new Set();   // config.h: every baro the board may have
   let gyroBus = null, flashBus = null, osdBus = null, baroBus = null, ledStrip = null, mcu = mcuOf(text);
   const found = new Set();
 
@@ -71,7 +86,7 @@ export function parseBetaflight(text) {
       else if (key === 'flash_spi_bus') flashBus = +v;
       else if (key === 'max7456_spi_bus') osdBus = +v;
       else if (key === 'baro_i2c_device') baroBus = +v;
-      else if (key === 'baro_hardware') pins.baroType = /BMP2[89]0|BME280/i.test(v) ? 'BMP280' : /DPS310|SPL06/i.test(v) ? 'DPS310' : 'auto';
+      else if (key === 'baro_hardware') pins.baroType = baroFromBetaflight(v);
       else if (key === 'gyro_1_sensor_align' || key === 'align_gyro') pins.imuAlign = ALIGN_BY_NAME[v.toUpperCase().replace(/_?DEG/, '').replace(/_/g, '')] ?? 0;
       else if (key === 'vbat_scale') pins.vbatScale = +v;
       else if (key === 'beeper_inversion') pins.beeperInverted = /^on$/i.test(v);
@@ -112,8 +127,7 @@ export function parseBetaflight(text) {
       else if (name === 'MAX7456_SPI_CS_PIN') pins.osdCs = pin;
       else if (name === 'MAX7456_SPI_INSTANCE') osdBus = +(/SPI(\d)/.exec(val)?.[1]) || null;
       else if (name === 'BARO_I2C_INSTANCE') baroBus = +(/I2CDEV_(\d)/.exec(val)?.[1]) || null;
-      else if (/^USE_BARO_(BMP280|BME280)$/.test(name)) pins.baroType = 'BMP280';
-      else if (/^USE_BARO_(DPS310|SPL06)$/.test(name) && pins.baroType === 'auto') pins.baroType = 'DPS310';
+      else if ((mm = /^USE_BARO_(\w+)$/.exec(name))) baros.add(baroFromBetaflight(mm[1]));
       else if (name === 'ADC_VBAT_PIN') pins.vbat = pin;
       else if (name === 'ADC_CURR_PIN') pins.curr = pin;
       else if (name === 'DEFAULT_VOLTAGE_METER_SCALE') pins.vbatScale = +val || pins.vbatScale;
@@ -121,6 +135,8 @@ export function parseBetaflight(text) {
     }
   }
 
+  // One possible baro: use it. Several (boards ship with different ones): detect.
+  if (baros.size) pins.baroType = baros.size === 1 ? [...baros][0] : 'auto';
   const bus = (n, prefix) => (n && spi[n] ? spi[n] : null);
   const g = bus(gyroBus) || (pins.imuCs && spi[1]) || null;
   if (g) Object.assign(pins, { imuSck: g.sck, imuMiso: g.miso, imuMosi: g.mosi });

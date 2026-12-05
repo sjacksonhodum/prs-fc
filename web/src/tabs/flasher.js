@@ -71,7 +71,7 @@ export default {
 
 // Shared bits
 function releasePicker(target, onPick) {
-  const el = h('div', { class: 'small muted' }, 'Checking for published releases…');
+  const el = h('div', { class: 'small muted release-pick' }, 'Checking for published releases…');
   loadReleases().then((list) => {
     const mine = list.filter((r) => r.target === target)
       .sort((a, b) => (a.channel === b.channel ? compareVersions(b.version, a.version) : a.channel === 'stable' ? -1 : 1));
