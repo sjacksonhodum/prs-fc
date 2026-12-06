@@ -29,7 +29,8 @@ struct FlightConfig {
 
     // Apogee
     uint32_t apogeeLockoutMs   = 2000;   // no apogee before this (from launch)
-    float    apogeeDropM       = 10.0f;  // baro backup: this far below max
+    float    apogeeDropM       = 10.0f;  // baro backup: this far below max ...
+    uint32_t apogeeDropMs      = 500;    // ... for this long (an ejection spike is shorter)
     uint32_t apogeeVelNegMs    = 100;    // velocity < 0 for this long
 
     // Landing
@@ -43,6 +44,10 @@ struct FlightConfig {
     float    accelNoise        = 1.5f;   // m/s^2 process noise when IMU is good
     float    accelNoiseNoImu   = 25.0f;  // m/s^2 when no IMU (baro only)
     float    machVelMs         = 200.0f; // above this, baro is distrusted (shock waves)
+    // Baro outliers are ignored this long before the filter re-syncs to the baro:
+    uint32_t baroGateMs        = 1500;   // near apogee and under the chute (ejection spikes last < 0.5 s)
+    uint32_t baroGateFastMs    = 300;    // on the pad, in boost and when fast (the climb outruns the filter)
+    float    baroGateFastVelMs = 40.0f;  // 'fast'
     float    padPressureTauS   = 60.0f;  // slow ground-pressure tracking on pad
     bool     tempComp          = true;   // learn + correct baro temperature drift
     float    tempCoefMax       = 40.0f;  // Pa/degC sanity clamp
@@ -134,7 +139,10 @@ private:
     void setState(proto::FlightState s, uint32_t now);
     void emit(proto::EventCode c, proto::EventSeverity sev, int32_t v, const char* fmt, ...);
     void kfPredict(float a, float dt);
-    void kfUpdate(float z, float r);
+    void kfUpdate(float z, float r, uint32_t now);
+    // The accelerometer drives the filter only from the pad to apogee: after
+    // ejection the attitude (gyro-only in flight) can't be trusted.
+    bool imuInKf() const;
     void kfReset(float h);
     void finishCalibration(uint32_t now, bool forced);
     void updateLaunchDetect(uint32_t now, float dt);
@@ -170,6 +178,8 @@ private:
     float h_ = 0, v_ = 0;
     float P_[2][2] = {{100, 0}, {0, 100}};
     uint32_t baroRejects_ = 0;
+    uint32_t rejectSinceMs_ = 0;
+    uint32_t dropSinceMs_ = 0;        // baro backup apogee: when the baro first read apogeeDropM below max      // first baro sample of the current run of rejections
     uint32_t lastBaroMs_ = 0;
     uint32_t lastPredictMs_ = 0;
     bool needKfInit_ = false;

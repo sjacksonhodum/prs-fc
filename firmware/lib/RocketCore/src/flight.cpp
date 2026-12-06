@@ -66,13 +66,18 @@ void FlightComputer::kfReset(float h) {
     v_ = 0;
     P_[0][0] = 1.0f; P_[0][1] = 0; P_[1][0] = 0; P_[1][1] = 1.0f;
     baroRejects_ = 0;
+    rejectSinceMs_ = 0;
+}
+
+bool FlightComputer::imuInKf() const {
+    return imuOk_ && ahrs_.valid && state_ != FlightState::DESCENT && state_ != FlightState::LANDED;
 }
 
 void FlightComputer::kfPredict(float a, float dt) {
     if (dt <= 0 || dt > 0.5f) return;
     h_ += v_ * dt + 0.5f * a * dt * dt;
     v_ += a * dt;
-    bool useImu = imuOk_ && ahrs_.valid;
+    bool useImu = imuInKf();
     float s = useImu ? cfg_.accelNoise : cfg_.accelNoiseNoImu;
     if (accSaturated) s *= 4.0f;   // accel clipped: real accel is larger than measured
     float q = s * s;
@@ -83,13 +88,19 @@ void FlightComputer::kfPredict(float a, float dt) {
     P_[0][0] = p00; P_[0][1] = p01; P_[1][0] = p01; P_[1][1] = p11;
 }
 
-void FlightComputer::kfUpdate(float z, float r) {
+void FlightComputer::kfUpdate(float z, float r, uint32_t now) {
     float y = z - h_;
     float S = P_[0][0] + r;
     float sig = sqrtf(S);
-    // Outlier gate (ejection-charge pressure spikes, transonic garbage).
+    // Outlier gate: ejection charges and transonic shocks throw the baro off by
+    // tens of metres for a few hundred ms. Ignore it for up to baroGateMs (time,
+    // not samples: the baro rate varies by chip) before deciding the baro is
+    // right and the estimate wrong.
     if (fabsf(y) > 6.0f * sig && fabsf(y) > 5.0f) {
-        if (++baroRejects_ < 30) return;
+        if (baroRejects_++ == 0) rejectSinceMs_ = now;
+        bool fast = state_ == FlightState::PAD || state_ == FlightState::BOOST || fabsf(v_) > cfg_.baroGateFastVelMs ||
+                    (state_ == FlightState::COAST && flightTimeMs(now) < cfg_.apogeeLockoutMs);
+        if (now - rejectSinceMs_ < (fast ? cfg_.baroGateFastMs : cfg_.baroGateMs)) return;
         // Persistently disagreeing: trust the baro again (re-sync).
         P_[0][0] += y * y;
         S = P_[0][0] + r;
@@ -213,7 +224,7 @@ void FlightComputer::onImu(uint32_t now, const float acc[3], const float gyroRaw
     bool still = fabsf(an / gCal_ - 1.0f) < 0.1f && gmag < 10.0f;
     if (!still) stillSinceMs_ = now;
 
-    if (imuOk_ && ahrs_.valid) {
+    if (imuInKf()) {
         float a = vAcc_;
         // On the pad the rocket cannot move: clamp tiny accel noise so the
         // filter doesn't wander between baro updates.
@@ -319,7 +330,7 @@ void FlightComputer::onBaro(uint32_t now, float pRaw, float tC) {
     }
 
     // Without a usable IMU, propagate the filter here (constant velocity).
-    if (!(imuOk_ && ahrs_.valid)) {
+    if (!imuInKf()) {
         float dt = prevBaroMs > 0 ? (now - prevBaroMs) * 0.001f : 0;
         kfPredict(0, dt);
     }
@@ -350,8 +361,8 @@ void FlightComputer::onBaro(uint32_t now, float pRaw, float tC) {
     uint32_t ft = flightTimeMs(now);
     if (fabsf(v_) > cfg_.machVelMs) sigma *= 30.0f;                       // transonic
     if (state_ == FlightState::BOOST && ft < 600) sigma *= 10.0f;          // ignition transient
-    if (!(imuOk_ && ahrs_.valid)) sigma *= 0.5f;                           // baro is all we have
-    if (baroOk_) kfUpdate(baroAlt_, sigma * sigma);
+    if (!imuInKf()) sigma *= 0.5f;                                         // baro is all we have
+    if (baroOk_) kfUpdate(baroAlt_, sigma * sigma, now);
 
     // Baro-only launch detection (backup when IMU is dead or mounted wrong).
     if (state_ == FlightState::PAD && baroOk_ && h_ > cfg_.launchAltM && v_ > cfg_.launchVelMs) {
@@ -444,8 +455,14 @@ void FlightComputer::tick(uint32_t now) {
         } else {
             velNegStartMs_ = 0;
         }
-        bool dropped = baroOk_ && !needKfInit_ && maxAlt_ > cfg_.apogeeDropM && baroAlt_ < maxAlt_ - cfg_.apogeeDropM &&
-                       fabsf(v_) < cfg_.machVelMs;
+        // Baro backup: the baro (as accepted by the outlier gate) stays well
+        // below the peak. A single sample isn't enough: ejection charges and
+        // transonic shocks make short dips.
+        bool below = baroOk_ && !needKfInit_ && baroRejects_ == 0 && maxAlt_ > cfg_.apogeeDropM &&
+                     baroAlt_ < maxAlt_ - cfg_.apogeeDropM && fabsf(v_) < cfg_.machVelMs;
+        if (!below) dropSinceMs_ = 0;
+        else if (dropSinceMs_ == 0) dropSinceMs_ = now;
+        bool dropped = below && now - dropSinceMs_ >= cfg_.apogeeDropMs;
         if (velNeg || dropped) {
             apogeeMs_ = now;
             apogeeFlightMs_ = ft;

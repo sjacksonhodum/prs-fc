@@ -8,3 +8,4 @@ __pycache__/
 backups/
 test/host/msp_generic_test
 test/host/sensors_test
+tools/replay/.cache/
