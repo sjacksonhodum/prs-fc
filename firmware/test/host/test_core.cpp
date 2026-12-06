@@ -190,7 +190,28 @@ struct Scenario {
     bool tempComp = true;
     float apogeeTol = 0.03f;
     uint32_t seed = 42;                 // sensor noise
+    // Real-log failure modes (Altimeter Cloud Nano logs, Dec 2026):
+    int baroHz = 64;                    // Nano logs run the baro at ~145 Hz
+    float dipBeforeApogeeS = 0;         // motor ejection this long before apogee ...
+    float dipM = 100, dipDurS = 0.4f;   // ... reads this far low, for this long
+    float spikeAfterApogeeM = 0;        // ejection right at apogee reads this far HIGH for 0.4 s (before apogee is detected)
+    float ignitionDipM = 0;             // pad pressure transient at ignition (60 ms)
+    float descentTumbleG = 0;           // under the chute the attitude is lost: gravity leaks into vertical accel (bias + swinging)
+    float maxAscentErrM = 1e9f;         // |estimate - truth| limits
+    float maxDescentErrM = 1e9f;
 };
+
+// Time of the sim's apogee (a dry run), for faults injected before it.
+static float simApogeeTime(const SimConfig& c) {
+    FlightSim s; s.begin(c);
+    float pv = 0;
+    for (int i = 0; i < 600 * 500; i++) {
+        s.step(0.002f);
+        if (s.launched() && pv > 0 && s.velocity() <= 0) return s.time();
+        pv = s.velocity();
+    }
+    return -1;
+}
 
 static void runScenario(const Scenario& sc) {
     printf("[flight] %s\n", sc.name);
@@ -201,6 +222,7 @@ static void runScenario(const Scenario& sc) {
     scfg.padDelay += sc.padExtra;
     FlightSim sim;
     sim.begin(scfg);
+    const float dipAt = sc.dipBeforeApogeeS > 0 ? simApogeeTime(scfg) - sc.dipBeforeApogeeS : -1;
     FlightConfig fcfg;
     fcfg.tempComp = sc.tempComp;
     FlightComputer fc;
@@ -219,6 +241,7 @@ static void runScenario(const Scenario& sc) {
     std::vector<FlightState> seq;
     bool rebooted = false;
     float drift = 0;
+    float ascentErr = 0, descentErr = 0;
 
     const int stepUs = 1000000 / sc.imuHz;
     uint32_t usAcc = 0;
@@ -237,6 +260,8 @@ static void runScenario(const Scenario& sc) {
         // IMU: specific force along axis (+ bump on pad)
         float sf = sim.axialSpecificForce();
         if (sc.bumpOnPad && t > 3.5f && t < 3.6f) sf += 3.0f * G;   // 100 ms knock
+        if (sc.descentTumbleG > 0 && trueApogeeT > 0 && t > trueApogeeT + 0.3f && !sim.landed())
+            sf += -sc.descentTumbleG * G * (0.5f + 0.5f * sinf(t * 3.0f)) + nz(rng) * 0.3f * G;
         if (!sim.launched() && fc.state() == FlightState::PAD && sc.bumpOnPad && t > 3.5f && t < 3.6f) {}
         float acc[3], gyr[3];
         for (int k = 0; k < 3; k++) {
@@ -248,9 +273,9 @@ static void runScenario(const Scenario& sc) {
         if (sc.imu) fc.onImu(nowMs, acc, gyr, dt, sat);
 
         baroAccum += dt;
-        if (baroAccum >= 1.0f / 64) {
-            baroAccum -= 1.0f / 64;
-            if (!sim.launched()) drift += sc.pressureDriftPaPerS / 64;
+        if (baroAccum >= 1.0f / sc.baroHz) {
+            baroAccum -= 1.0f / sc.baroHz;
+            if (!sim.launched()) drift += sc.pressureDriftPaPerS / sc.baroHz;
             // board temperature: warms after power-on, cools in the airflow after launch
             float tempC = 20.0f + sc.warmUpC * (1.0f - expf(-t / 40.0f));
             if (sim.launched()) {
@@ -261,9 +286,19 @@ static void runScenario(const Scenario& sc) {
                       + sc.paPerC * (tempC - 20.0f);
             if (sc.ejectionSpike && trueApogeeT > 0 && t > trueApogeeT + 0.5f && t < trueApogeeT + 0.6f)
                 p -= 3000;   // ejection charge overpressure -> fake +250 m
+            if (dipAt > 0 && t > dipAt && t < dipAt + sc.dipDurS) p += sc.dipM * 12.0f;
+            float tIgn = t - scfg.padDelay;
+            if (sc.ignitionDipM > 0 && tIgn > 0 && tIgn < 0.06f) p += sc.ignitionDipM * 12.0f;
+            if (sc.spikeAfterApogeeM > 0 && trueApogeeT > 0 && t > trueApogeeT && t < trueApogeeT + 0.4f)
+                p -= sc.spikeAfterApogeeM * 12.0f;
             if (sc.baro) fc.onBaro(nowMs, p, sc.warmUpC > 0 ? tempC : 20.0f);
         }
         fc.tick(nowMs);
+        // The ejection dip needs the apogee time: known from a dry run of the same sim.
+        if (sim.launched() && sim.velocity() > 0 && t > scfg.padDelay + 0.5f)
+            ascentErr = std::max(ascentErr, fabsf(fc.altM() - sim.altitude()));
+        if (trueApogeeT > 0 && t > trueApogeeT && !sim.landed())
+            descentErr = std::max(descentErr, fabsf(fc.altM() - sim.altitude()));
 
         // warm restart: rebuild the flight computer from a snapshot mid-coast
         if (sc.rebootAtApogeeMinus && !rebooted && fc.state() == FlightState::COAST && sim.velocity() < 60) {
@@ -312,6 +347,9 @@ static void runScenario(const Scenario& sc) {
     CHECK(detApogeeT > 0 && apErr > -0.5f && apErr < 1.5f, "apogee time err %.2fs (true %.2f det %.2f)", apErr, trueApogeeT, detApogeeT);
     float hErr = fabsf(detApogeeH - trueApogeeH) / trueApogeeH;
     CHECK(hErr < sc.apogeeTol, "apogee alt err %.1f%% (true %.1f det %.1f)", hErr * 100, trueApogeeH, detApogeeH);
+    CHECK(ascentErr <= sc.maxAscentErrM, "ascent: estimate %.1f m off the true altitude (limit %.1f)", ascentErr, sc.maxAscentErrM);
+    CHECK(descentErr <= sc.maxDescentErrM, "descent: estimate %.1f m off the true altitude (limit %.1f)", descentErr, sc.maxDescentErrM);
+    if (sc.maxAscentErrM < 1e8f || sc.maxDescentErrM < 1e8f) printf("    max error: ascent %.1f m, descent %.1f m\n", ascentErr, descentErr);
     if (sc.paPerC != 0) printf("    learned baro temp coef %.2f Pa/degC (true %.2f)\n", fc.tempCoef(), sc.paPerC);
     CHECK(detLandT > 0 && detLandT - trueLandT < sc.landTolS, "landing detect delay %.1fs", detLandT - trueLandT);
     CHECK(detLandT >= trueLandT - 0.5f, "landing detected BEFORE touchdown (%.1fs early)", trueLandT - detLandT);
@@ -388,6 +426,29 @@ static void testFlights() {
     Scenario o; o.name = "same, temp comp OFF (reference, expected worse)";
     o = n; o.name = "same, temp comp OFF (reference, expected worse)"; o.tempComp = false; o.apogeeTol = 0.2f;
     runScenario(o);
+
+    // ---- failure modes found replaying real Eggtimer Nano logs (Altimeter Cloud, Dec 2026)
+    for (bool imu : {true, false}) {
+        Scenario r1; r1.name = imu ? "145 Hz baro, motor ejection 1.3 s before apogee reads 100 m low" : "same, baro only";
+        r1.imu = imu; r1.baroHz = 145; r1.dipBeforeApogeeS = 1.3f; r1.maxDescentErrM = 8;
+        runScenario(r1);          // apogee must not be called at the dip (apogee time check)
+
+        Scenario r2; r2.name = imu ? "145 Hz baro, ejection reads 100 m high for 0.4 s after apogee" : "same, baro only";
+        r2.imu = imu; r2.baroHz = 145; r2.spikeAfterApogeeM = 100; r2.apogeeTol = 0.005f; r2.maxDescentErrM = 8;
+        runScenario(r2);          // max altitude must not take the spike
+    }
+    {
+        Scenario r3; r3.name = "baro only, fast motor, 50 m pressure dip at ignition";
+        r3.imu = false; r3.baroHz = 145; r3.ignitionDipM = 50; r3.sim.thrustAccel = 150; r3.sim.burnTime = 1.0f;
+        r3.maxAscentErrM = 15;
+        runScenario(r3);
+
+        // Guard only: a simulated gravity leak is milder than a real post-ejection tumble
+        // (flight 3167 in tools/replay shows the real one).
+        Scenario r4; r4.name = "rocket tumbles under the chute (accel garbage after apogee)";
+        r4.baroHz = 145; r4.descentTumbleG = 1.5f; r4.maxDescentErrM = 8;
+        runScenario(r4);
+    }
 
     Scenario i; i.name = "low & slow (2.5g motor)";
     i.sim.thrustAccel = 18; i.sim.burnTime = 3.0f;

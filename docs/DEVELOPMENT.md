@@ -42,6 +42,22 @@ pio device monitor       # console at 115200, type "help"
 make -C test/host        # flight core, MAVLink, SmartAudio, MSP bridge and generic board-config tests
 ```
 
+### Testing the flight core on real flights
+
+`tools/replay/replay.py` runs real Eggtimer Nano logs from the
+[Altimeter Cloud API](https://www.altimetercloud.com/api/) through the flight core
+(`lib/RocketCore`), barometer only and barometer + accelerometer, and compares launch, apogee
+and the altitude estimate with the raw data and the Nano's filter. Logs are downloaded on demand
+into `tools/replay/.cache`; nothing is committed.
+
+```sh
+python3 tools/replay/replay.py                # the flights from the rocketryforum.com thread
+python3 tools/replay/replay.py 3167 --plot    # plot_3167.png in the cache folder
+```
+
+Run it after changing anything in `flight.cpp`. Thanks to Neil Bowen (Altimeter Cloud) for
+running the filter against these logs and posting the results.
+
 `include/config.h` holds the defaults; users change most settings from the configurator
 (`src/settings.cpp`), and they're saved in the MCU's flash.
 

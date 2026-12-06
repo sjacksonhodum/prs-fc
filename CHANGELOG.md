@@ -26,6 +26,17 @@ The first release. Everything below is new.
 - PRS power board: five switched outputs with "on while recording"
 - Calibration no longer waits for the 20 s timeout at the 1 kHz IMU rate
 
+### Altitude filter, checked against 17 real flights
+- Ejection-charge pressure spikes no longer get into the altitude estimate: they were followed
+  after 0.2 s, which recorded false apogees (385 m instead of 344 m on one flight)
+- The barometer backup no longer calls apogee on a single spiky sample (one flight called it
+  1.3 s early when the motor's ejection charge fired)
+- Under the parachute the altitude comes from the barometer only: the attitude estimate is
+  lost after ejection, and with the accelerometer it swung by hundreds of metres
+- Now within about 1 m of the raw data at apogee and 0.3 s of the Nano on apogee time, with
+  and without the accelerometer. Tested with real Eggtimer Nano logs from Altimeter Cloud
+  (`firmware/tools/replay`)
+
 ### Custom boards (STM32F405, F411, F722, F745, H743)
 - Base firmware for each MCU (its own section in the flasher, with a how-to popup): flash it, import the pins from Betaflight's `diff all` or a
   board's `config.h` on **Ports & modules → Board pins**, save, reboot. No compiling
