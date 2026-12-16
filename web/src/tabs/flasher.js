@@ -134,7 +134,7 @@ function mountFc(root, fc) {
     : BOARD_TARGETS[opts.target] || { label: opts.target.replace(/_/g, ' '), mcu: 'STM32', mcuFlashBytes: 2 * 1024 * 1024 };
 
   const releases = releasePicker(fwTarget, async (rel, res) => {
-    setImage(rel.url.endsWith('.bin') ? binToImage(await res.arrayBuffer()) : parseHex(await res.text()), `${rel.version}`);
+    setImage(rel.url.endsWith('.bin') ? binToImage(await res.arrayBuffer()) : parseHex(await res.text()), `${rel.version}`, true);
   });
   const [drop, fileInput] = dropzone('.hex,.bin', '.bin files are written at 0x08000000', async (f) => {
     try {
@@ -144,8 +144,8 @@ function mountFc(root, fc) {
     }
   });
 
-  async function setImage(img, name) {
-    images.fc = { ...img, name, hash: await sha256(img.segments) };
+  async function setImage(img, name, release = false) {
+    images.fc = { ...img, name, release, hash: await sha256(img.segments) };
     renderInfo();
   }
 
@@ -214,7 +214,10 @@ function mountFc(root, fc) {
     prog.clear();
     let dev;
     const t0 = Date.now();
-    const report = (ok) => track('flash', 'fc', { method: opts.simulated ? 'sim' : 'dfu', ok, seconds: Math.round((Date.now() - t0) / 1000), fw: image.name?.slice(0, 40) });
+    const method = opts.simulated ? 'sim' : 'dfu';
+    const fw = image.release ? image.name.slice(0, 40) : 'local file';   // never the file name
+    const report = (ok) => track('flash', 'fc', { method, ok, seconds: Math.round((Date.now() - t0) / 1000), fw });
+    track('flash_start', 'fc', { method, fw });
     try {
       if (opts.simulated) {
         if (fc.connected && fc.sim && !opts.manual) {
@@ -272,6 +275,7 @@ function mountFc(root, fc) {
       report(true);
     } catch (e) {
       if (e.name === 'NotFoundError') {
+        track('flash_cancel', 'fc', { method, seconds: Math.round((Date.now() - t0) / 1000) });
         L('No device selected.');
         setProgress('Cancelled', null);
       } else {
@@ -390,6 +394,7 @@ function mountEsp(root, device, fc, ctx) {
     if (overFc) return flashOverFc(img).finally(() => (flashBtn.disabled = !images[device]));
     const t0 = Date.now();
     const report = (ok) => track('flash', device, { method: 'usb', ok, seconds: Math.round((Date.now() - t0) / 1000) });
+    track('flash_start', device, { method: 'usb' });
     try {
       L('Select the Heltec\'s port (CP2102 / "USB to UART") in the browser prompt.');
       const port = await navigator.serial.requestPort();
@@ -401,6 +406,7 @@ function mountEsp(root, device, fc, ctx) {
       report(true);
     } catch (e) {
       if (e.name === 'NotFoundError') {
+        track('flash_cancel', device, { method: 'usb', seconds: Math.round((Date.now() - t0) / 1000) });
         L('No port selected.');
         setProgress('Cancelled', null);
       } else {
@@ -431,6 +437,7 @@ function mountEsp(root, device, fc, ctx) {
     let con;
     const t0 = Date.now();
     const report = (ok) => track('flash', 'rocket', { method: con?.transport.constructor.name === 'FcBridgeTransport' ? 'fc-bridge' : 'fc-passthrough', ok, seconds: Math.round((Date.now() - t0) / 1000), lost: con?.otaStats?.lost, crc: con?.otaStats?.crc });
+    track('flash_start', 'rocket', { method: 'fc' });   // bridge or passthrough isn't known yet
     try {
       const app = espAppImage(img.data);
       setProgress('Connecting', null);

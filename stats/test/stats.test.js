@@ -50,7 +50,22 @@ test('ingest checks origin, then summary counts users, sessions and boards', asy
   assert.equal(s.avgSessionS, 120);
   assert.deepEqual({ ...s.tabs[0] }, { k: 'osd', n: 2 });
   assert.deepEqual({ ...s.boards[0] }, { k: 'FOXEER_H743', n: 1 });
-  assert.deepEqual({ ...s.flashes[0] }, { target: 'fc', method: 'dfu', ok: 1, failed: 0 });
+  assert.deepEqual({ ...s.flashes[0] }, { target: 'fc', via: 'dfu', started: 0, cancelled: 0, ok: 1, failed: 0 });
+});
+
+test('flash attempts count starts, cancels and results per target', async () => {
+  const e = env();
+  await post(e, batch('user000001', 'sess0001', [
+    { t: 'flash_start', n: 'fc', p: { method: 'dfu' } }, { t: 'flash_cancel', n: 'fc', p: { method: 'dfu' } },
+    { t: 'flash_start', n: 'fc', p: { method: 'dfu' } }, { t: 'flash', n: 'fc', p: { method: 'dfu', ok: false } },
+    { t: 'flash_start', n: 'fc', p: { method: 'dfu' } }, { t: 'flash', n: 'fc', p: { method: 'dfu', ok: true } },
+    { t: 'flash_start', n: 'rocket', p: { method: 'fc' } }, { t: 'flash', n: 'rocket', p: { method: 'fc-bridge', ok: true } },
+  ]));
+  const rows = (await summary(e.DB, 30)).flashes.map((r) => ({ ...r }));
+  assert.deepEqual(rows, [
+    { target: 'fc', via: 'dfu', started: 3, cancelled: 1, ok: 1, failed: 1 },
+    { target: 'rocket', via: 'through FC', started: 1, cancelled: 0, ok: 1, failed: 0 },
+  ]);
 });
 
 test('dashboard and summary need the key', async () => {

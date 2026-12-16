@@ -17,7 +17,7 @@ export function dashboard() {
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 4px 0; border-top: 1px solid var(--line); vertical-align: middle; }
-  td.n { text-align: right; font-variant-numeric: tabular-nums; width: 60px; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; width: 60px; padding-left: 8px; }
   td.b { width: 35%; padding-left: 10px; }
   .bar { height: 8px; background: var(--bar); border-radius: 0 4px 4px 0; min-width: 2px; }
   .empty { color: var(--dim); }
@@ -41,8 +41,8 @@ function table(title, rows, cols) {
 }
 function flashTable(rows) {
   if (!rows.length) return table('Firmware flashes', [], []);
-  return '<div class="card"><h2>Firmware flashes</h2><table><tr><td><b>Target</b></td><td><b>Method</b></td><td class="n"><b>OK</b></td><td class="n"><b>Failed</b></td></tr>' +
-    rows.map((r) => '<tr><td>' + esc(r.target) + '</td><td>' + esc(r.method) + '</td><td class="n">' + r.ok + '</td><td class="n">' + r.failed + '</td></tr>').join('') + '</table></div>';
+  return '<div class="card"><h2>Firmware flashes</h2><table><tr><td><b>Target</b></td><td><b>Method</b></td><td class="n"><b>Started</b></td><td class="n"><b>Cancelled</b></td><td class="n"><b>OK</b></td><td class="n"><b>Failed</b></td></tr>' +
+    rows.map((r) => '<tr><td>' + esc(r.target) + '</td><td>' + esc(r.via) + '</td><td class="n">' + r.started + '</td><td class="n">' + r.cancelled + '</td><td class="n">' + r.ok + '</td><td class="n">' + r.failed + '</td></tr>').join('') + '</table></div>';
 }
 function requests(rows) {
   if (!rows.length) return table('Recent board requests', [], []);

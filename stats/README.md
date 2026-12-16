@@ -36,6 +36,8 @@ Open `https://prs-stats.<you>.workers.dev/?key=<STATS_KEY>`.
 | tab | tab id |
 | connect | USB or simulator, board, MCU, firmware version, SHA-256 hash of the board's unique ID |
 | connect_fail / disconnect | reason |
+| flash_start | target, method, firmware version: sent when the user confirms a flash |
+| flash_cancel | target, method, duration: the device prompt was closed without picking one |
 | flash | target, method, success, duration |
 | log_open / log_export | source or format, size |
 | ground_connect | link type |

@@ -7,7 +7,7 @@ import { dashboard } from './dashboard.js';
 
 export const TYPES = new Set([
   'session', 'session_end', 'tab', 'connect', 'connect_fail', 'disconnect',
-  'flash', 'log_open', 'log_export', 'sim_launch', 'ground_connect', 'error', 'feature',
+  'flash', 'flash_start', 'flash_cancel', 'log_open', 'log_export', 'sim_launch', 'ground_connect', 'error', 'feature',
 ]);
 const ID = /^[a-z0-9]{8,32}$/;
 const DEVICE = /^[0-9a-f]{16}$/;
@@ -107,7 +107,10 @@ export async function summary(db, days) {
     top('connect', prop('board'), 'COUNT(DISTINCT device)'),
     top('connect', prop('fw'), 'COUNT(DISTINCT device)'),
     top('connect', prop('via')),
-    all(`SELECT name AS target, ${prop('method')} AS method, SUM(${prop('ok')} = 1) AS ok, SUM(${prop('ok')} = 0) AS failed FROM events WHERE type = 'flash' AND day >= ? GROUP BY target, method ORDER BY ok + failed DESC`, since),
+    all(`SELECT name AS target, CASE WHEN ${prop('method')} LIKE 'fc%' THEN 'through FC' ELSE ${prop('method')} END AS via,
+      SUM(type = 'flash_start') AS started, SUM(type = 'flash_cancel') AS cancelled,
+      SUM(type = 'flash' AND ${prop('ok')} = 1) AS ok, SUM(type = 'flash' AND ${prop('ok')} = 0) AS failed
+      FROM events WHERE type IN ('flash', 'flash_start', 'flash_cancel') AND day >= ? GROUP BY target, via ORDER BY COUNT(*) DESC`, since),
     top('session', prop('browser'), 'COUNT(DISTINCT anon)'),
     top('session', prop('os'), 'COUNT(DISTINCT anon)'),
     top('session', 'country', 'COUNT(DISTINCT anon)'),

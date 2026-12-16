@@ -62,7 +62,7 @@ export default {
           button('New ID', { small: true, variant: 'ghost', onClick: () => { text(idEl, resetAnonId()); toast('New anonymous ID', 'ok'); } })),
           { help: 'Random, created in this browser. Not linked to you or your account.' })),
       h('p', { class: 'small dim' }, statsAvailable()
-        ? 'Helps show how many people use PRS-FC and which parts matter. Sent: a random browser ID, tabs opened, board and firmware names, a one-way hash of the board ID, flash results, browser and OS name, and errors. Never sent: flight logs, GPS positions, settings, file names or your IP address.'
+        ? 'Helps show how many people use PRS-FC and which parts matter. Sent: a random browser ID, tabs opened, board and firmware names, a one-way hash of the board ID, flash attempts and results, browser and OS name, and errors. Never sent: flight logs, GPS positions, settings, file names or your IP address.'
         : 'This build has no stats server configured, so nothing is sent.'));
 
     const help = panel('Help', {},
