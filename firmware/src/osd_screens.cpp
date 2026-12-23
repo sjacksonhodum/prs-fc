@@ -136,7 +136,7 @@ void renderEl(int code, char* b, size_t n) {
     case E_RAILS: {
       size_t o = 0;
       for (int ch = 1; ch <= pdb::N && o + 7 < n; ch++)
-        o += snprintf(b + o, n - o, o ? " %s%c" : "%s%c", pdb::channel(ch).shortName, pdb::get(ch) ? '*' : '-');
+        o += snprintf(b + o, n - o, o ? " %s%c" : "%s%c", pdb::label(ch), pdb::get(ch) ? '*' : '-');
       break;
     }
     case E_PYRO: snprintf(b, n, "PYRO OFF"); break;               // no deployment in this firmware
@@ -187,7 +187,7 @@ void renderEl(int code, char* b, size_t n) {
     default:
       if (code >= E_RAIL1 && code <= E_RAIL5) {
         int ch = code - E_RAIL1 + 1;
-        snprintf(b, n, "%s %s", pdb::channel(ch).shortName, pdb::get(ch) ? "ON" : "OFF");
+        snprintf(b, n, "%s %s", pdb::label(ch), pdb::get(ch) ? "ON" : "OFF");
       }
   }
 }

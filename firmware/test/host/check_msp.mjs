@@ -109,12 +109,12 @@ assert.equal(decodeText(one('radio_pt').payload), '# OK @PRS CFG?\n');
 ok('RADIO_PT: bytes reach the LoRa radio, its reply comes back');
 
 // Power board (src/pdb.cpp, real code with stubbed GPIO)
-assert.match(out, /^pdb_boot 2 1$/m, 'at power-up only CH1 (VTX, PB1) is on; PB0 (pyro) stays low');
+assert.match(out, /^pdb_boot 0 0$/m, 'at power-up every channel is off; PB0 (pyro) stays low');
 
 const rails0 = cfg.power.rails;
 assert.deepEqual(rails0.map((r) => [r.id, r.name, r.short, r.pin, r.boot, r.record]), [
-  [1, 'Video TX', 'VTX', 'PB1', 'on', false], [2, 'Output 2', 'OUT2', 'PC2', 'off', false], [3, 'DVR', 'DVR', 'PE0', 'off', true],
-  [4, 'Output 4', 'OUT4', 'PB4', 'off', false], [5, 'Output 5', 'OUT5', 'PB5', 'off', false]]);
+  [1, '', '', 'PB1', 'off', false], [2, '', '', 'PC2', 'off', false], [3, '', '', 'PE0', 'off', false],
+  [4, '', '', 'PB4', 'off', false], [5, '', '', 'PB5', 'off', false]], 'unnamed and off until the user sets them');
 assert.equal(cfg.power.pdb, true);
 assert.equal(cfg.power.currentSensor, false);
 assert.ok(cfg.servos.outputs.every((o) => !o.enabled), 'no servos');
@@ -126,7 +126,8 @@ assert.equal(saved[1].short, 'NCAM', 'short label cut to 4');
 assert.equal(saved[1].record, true);
 assert.equal(saved[1].pin, 'PC2', 'pins are fixed by the board, not taken from the request');
 assert.equal(saved[0].name, 'VTX');
-assert.equal(saved[2].name, 'DVR', 'channels not in the request keep their settings');
+assert.equal(saved[0].boot, 'on');
+assert.equal(saved[2].name, '', 'channels not in the request keep their settings');
 assert.match(out, /ran_cmd 11\n/, 'rail command -> CMD_OUTPUT');
 assert.equal(one('cfg_set_other').dir, DIR_ERROR, 'servos stay compiled in');
 ok('power board: defaults, names / power-up / recording saved on the FC, fixed pins, rail command');
@@ -186,7 +187,7 @@ assert.deepEqual(o2.profiles[2].layouts.digital.map((e) => e.id), ['gps_lat', 'r
 assert.equal(o2.switching.phase.DROGUE, 2);
 const row = (k) => (out.match(new RegExp(`^${k} \\[(.*)\\]$`, 'm')) || [])[1] || '';
 assert.equal(row('osd_pad_row8').slice(24, 28), 'SAFE', 'Pad profile drawn while on the ground');
-assert.match(row('osd_pad_row2'), /^  VTX\* NCAM- DVR- OUT4- OUT5-/, 'power board channels (CH2 renamed earlier) in the rails element');
+assert.match(row('osd_pad_row2'), /^  VTX\* NCAM- CH3- CH4- CH5-/, 'power board channels (CH1/CH2 named earlier, unnamed ones as CHn) in the rails element');
 assert.match(row('osd_rec_row1'), /REC OFF/, 'Show on FC switches to Recovery');
 assert.match(row('osd_rec_row10'), /PAD (\d+M \w+|--)/, 'pad distance + direction element');
 assert.equal(row('osd_rec_row2').trim(), '', 'apogee summary stays blank before apogee');

@@ -206,7 +206,7 @@ int main() {
 
     pdb::earlyInit();
     pdb::begin();
-    printf("pdb_boot %d %u\n", (int)g_gpioB.odr, (unsigned)pdb::mask());   // CH1 (PB1) on at power-up, nothing else
+    printf("pdb_boot %d %u\n", (int)g_gpioB.odr, (unsigned)pdb::mask());   // every channel off at power-up
     sendText("info", 0x5001, "");
     sendText("config", 0x5010, "");
     sendText("config_receiver", 0x5010, "receiver");

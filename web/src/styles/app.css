@@ -429,6 +429,14 @@ textarea.input { height: auto; padding: 8px 9px; resize: vertical; }
 .modal h3 { font-size: 15px; margin-bottom: 8px; }
 .modal p { color: var(--text-2); }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.modal-wide { width: min(720px, 94vw); max-height: 90vh; overflow: auto; }
+.firstrun-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+.firstrun-table th { text-align: left; font-size: 11px; font-weight: 600; color: var(--text-3); padding: 4px 6px; }
+.firstrun-table td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+.firstrun-table .input { width: 100%; }
+.firstrun-table td.c { text-align: center; }
+.firstrun-err { color: var(--err); font-size: 12px; margin-top: 8px; min-height: 16px; }
+.firstrun-steps { margin: 8px 0 0 18px; color: var(--text-2); }
 
 /* ---------- charts ---------- */
 .chart-root { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

@@ -74,6 +74,7 @@ test('GPIO output pulse and wait steps in a program', () => {
 
 test('pin_high event fires a program; pulse stretch makes 20 ms blips visible', () => {
   const sim = new FcSim({ seedLogs: false });
+  Object.assign(sim.config.io.inputs[0], { enabled: true, pin: 'PD12' });   // off by default: M1-M4 are the power board's
   sim.config.triggers = [{ id: 7, enabled: true, name: 'blip', once: false, event: { type: 'pin_high', params: { input: 1 } }, delayMs: 0, conditions: { phases: [], armed: 'any' }, actions: [{ type: 'buzzer', params: { pattern: 'short' } }] }];
   sim.simControl({ action: 'input', id: 1, level: 0 });
   run(sim, 100);

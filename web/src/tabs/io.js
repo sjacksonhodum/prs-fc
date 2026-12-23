@@ -16,12 +16,16 @@ const FUNCS = [
   ['standby', 'Rail standby'],
   ['camera', 'Camera button'],
 ];
+const PDB_PINS = { PB1: 'CH1', PC2: 'CH2', PE0: 'CH3', PB4: 'CH4', PB5: 'CH5', PB0: 'pyro (held low)' };
 const NEEDS_TARGET = new Set(['servo', 'rail', 'standby']);
 
 // Who uses a pin, across every config section.
 function owners(c, pin) {
   const o = [];
   if (!pin) return o;
+  // Power board on the ESC plug (firmware/src/pdb.h): its pins are fixed in the
+  // firmware, which refuses any other use of them. M3 / PB0 is the pyro line, held low.
+  if (c.power.pdb && PDB_PINS[pin]) return [{ kind: 'pdb', label: `Power board ${PDB_PINS[pin]}`, tab: 'power' }];
   for (const x of c.io.outputs) if (x.enabled && x.pin === pin) o.push({ kind: 'output', id: x.id, label: x.name, tab: 'io' });
   for (const x of c.io.inputs) if (x.enabled && x.pin === pin) o.push({ kind: 'input', id: x.id, label: x.name, tab: 'io' });
   for (const x of c.servos.outputs) if (x.enabled && x.pin === pin) o.push({ kind: 'servo', id: x.id, label: x.name, tab: 'servos' });
@@ -127,7 +131,9 @@ export default {
         const cur = own[0]?.kind || 'none';
         const timerOk = (f) => (f !== 'leds' && f !== 'servo') || p.timer || !fixed;
         let fnCtl;
-        if (own.length > 1) {
+        if (cur === 'pdb') {
+          fnCtl = h('span', { class: 'muted small' }, 'Power board (fixed)');
+        } else if (own.length > 1) {
           fnCtl = h('span', { class: 'row' }, select({ value: 'conflict', options: [['conflict', 'Conflict: pick one'], ...FUNCS.filter(([f]) => timerOk(f))], onChange: (v) => v !== 'conflict' && assign(p.pin, v) }));
         } else {
           const fnSel = select({ value: cur, options: FUNCS.filter(([f]) => timerOk(f)), onChange: (v) => assign(p.pin, v) });

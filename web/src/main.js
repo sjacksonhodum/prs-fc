@@ -23,6 +23,7 @@ import { openBugReport } from './ui/bugreport.js';
 import { loadReleases, onReleases, updateFor, wantFlash } from './core/updates.js';
 import { shortVersion } from './shared/version.js';
 import { registerServiceWorker, onPwa, updateReady, applyUpdate } from './ui/pwa.js';
+import { firstRun } from './ui/firstrun.js';
 
 const state = { tab: null, cleanup: null, busy: false, auto: false, userDisconnect: false, connectedAt: 0 };
 
@@ -264,7 +265,7 @@ fc.on('connected', (info) => {
     }, d));
   }
   mount(state.tab === 'flasher' && !state.auto ? 'preflight' : state.tab || 'preflight');
-  applyPendingBoard(info).then(() => maybePromptSubmit(fc, communityIds()));
+  applyPendingBoard(info).then(() => firstRun(fc)).then(() => maybePromptSubmit(fc, communityIds()));
   loadReleases().then(() => {
     const u = paintUpdate();
     if (u) toast(`Firmware ${shortVersion(u.latest.version)} is available for this board. Click Update in the header.`, 'info', 7000);

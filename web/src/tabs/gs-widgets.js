@@ -288,7 +288,7 @@ export const WIDGETS = {
         let pdb = fc.config?.power?.pdb ? fc.config.power.rails : null;
         if (pdb) localStorage.setItem(PDB_KEY, JSON.stringify(pdb.map(({ id, name, short, record, boot }) => ({ id, name, short, record, boot }))));
         else pdb = JSON.parse(localStorage.getItem(PDB_KEY) || 'null');
-        return pdb;
+        return pdb && pdb.map((r) => ({ ...r, name: r.name || `CH${r.id}` }));   // unnamed outputs show as CH1..CH5
       };
 
       function paint() {
@@ -413,6 +413,7 @@ export const WIDGETS = {
         let pdb = api.fc.config?.power?.pdb ? api.fc.config.power.rails : null;
         if (pdb) localStorage.setItem(PDB_KEY, JSON.stringify(pdb.map(({ id, name, short, record }) => ({ id, name, short, record }))));
         else pdb = JSON.parse(localStorage.getItem(PDB_KEY) || 'null');
+        if (pdb) pdb = pdb.map((x) => ({ ...x, name: x.name || `CH${x.id}` }));
         const outs = gs.state.outputs || (gs.state.rails && gs.src.rails === 'usb' ? gs.state.rails.slice(0, 5).map((v) => v === 2) : null);
         if (pdb && outs) {
           const key = JSON.stringify([outs, gs.state.recording, pdb.map((x) => x.name)]);

@@ -32,14 +32,9 @@ uint8_t s_on = 0;
 void defaults() {
   memset(&s_cfg, 0, sizeof s_cfg);
   s_cfg.version = VERSION;
-  const char* names[pdb::N] = {"Video TX", "Output 2", "DVR", "Output 4", "Output 5"};
-  const char* shorts[pdb::N] = {"VTX", "OUT2", "DVR", "OUT4", "OUT5"};
-  for (int i = 0; i < pdb::N; i++) {
-    strncpy(s_cfg.ch[i].name, names[i], sizeof s_cfg.ch[i].name - 1);
-    strncpy(s_cfg.ch[i].shortName, shorts[i], sizeof s_cfg.ch[i].shortName - 1);
-  }
-  s_cfg.ch[0].boot = 1;     // VTX on at power-up: video + OSD on the pad
-  s_cfg.ch[2].record = 1;   // DVR on while recording
+  // Unnamed, off at power-up and not following recording: the user names each
+  // channel for what is plugged into it (the configurator asks on first
+  // connect). Until then the OSD, events and radio call them CH1..CH5.
 }
 
 void write(int i, bool on) {
@@ -97,6 +92,16 @@ const Channel& channel(int ch) { return s_cfg.ch[(ch < 1 || ch > N) ? 0 : ch - 1
 const char* padName(int ch) { return PINS[(ch < 1 || ch > N) ? 0 : ch - 1].pad; }
 const char* pinName(int ch) { return PINS[(ch < 1 || ch > N) ? 0 : ch - 1].pin; }
 
+const char* label(int ch) {
+  static char fallback[N][4];
+  if (ch < 1 || ch > N) return "";
+  const Channel& c = s_cfg.ch[ch - 1];
+  if (c.shortName[0]) return c.shortName;
+  if (c.name[0]) return c.name;
+  snprintf(fallback[ch - 1], sizeof fallback[ch - 1], "CH%d", ch);
+  return fallback[ch - 1];
+}
+
 void onRecording(bool on) {
   for (int ch = 1; ch <= N; ch++) if (s_cfg.ch[ch - 1].record) set(ch, on);
 }
@@ -112,7 +117,7 @@ void recordList(char* out, size_t cap) {
   out[0] = 0;
   for (auto& c : s_cfg.ch) {
     if (!c.record) continue;
-    int w = snprintf(out + o, cap - o, o ? " %s" : "%s", c.shortName[0] ? c.shortName : c.name);
+    int w = snprintf(out + o, cap - o, o ? " %s" : "%s", label((int)(&c - s_cfg.ch) + 1));
     if (w < 0 || (size_t)w >= cap - o) break;
     o += w;
   }
@@ -131,7 +136,7 @@ void railsJson(JsonOut& j) {
   j.close(']');
 }
 
-// {"rails":[{"id":1,"name":"Video TX","short":"VTX","boot":"on","record":false,...},...]}
+// {"rails":[{"id":1,"name":"Video TX","short":"VTX","boot":"on","record":false,...},...]}  (example)
 // Only name, short, boot and record are taken; pins are fixed by the board.
 bool applyRailsJson(const char* js, char* err, size_t cap) {
   const char* p = jsonFind(js, "rails");
@@ -187,6 +192,7 @@ uint8_t mask() { return 0; }
 const Channel& channel(int) { return kNone; }
 const char* padName(int) { return ""; }
 const char* pinName(int) { return ""; }
+const char* label(int) { return ""; }
 void onRecording(bool) {}
 uint8_t recordChannels() { return 0; }
 void recordList(char* out, size_t cap) { if (cap) out[0] = 0; }

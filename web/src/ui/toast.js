@@ -77,3 +77,33 @@ export function confirmDialog({ title, body, confirm = 'Confirm', danger = false
     overlay.addEventListener('keydown', (e) => e.key === 'Escape' && close(false));
   });
 }
+
+// A dialog with your own body and buttons. Each action: { label, variant,
+// onClick }; onClick may be async and returns false to keep the dialog open.
+// Resolves with the label of the action that closed it (null for Escape / outside).
+export function modal({ title, body, actions = [], wide = false, dismissable = true }) {
+  let resolveFn;
+  const done = new Promise((r) => { resolveFn = r; });
+  const close = (v) => {
+    overlay.remove();
+    resolveFn(v);
+  };
+  const btns = actions.map((a) => {
+    const b = h('button', { class: ['btn', a.variant && `btn-${a.variant}`] }, a.label);
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        if ((await a.onClick?.()) === false) return;
+        close(a.label);
+      } finally { b.disabled = false; }
+    });
+    return b;
+  });
+  const overlay = h('div', { class: 'modal-overlay', onclick: (e) => dismissable && e.target === overlay && close(null) },
+    h('div', { class: ['modal', wide && 'modal-wide'], role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('h3', title), body, h('div', { class: 'modal-actions' }, btns)));
+  overlay.addEventListener('keydown', (e) => dismissable && e.key === 'Escape' && close(null));
+  document.body.append(overlay);
+  btns.at(-1)?.focus();
+  return { done, close };
+}

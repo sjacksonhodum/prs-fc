@@ -10,9 +10,9 @@
 //   7        Curr    PC2   CH2 enable (J20)  (FC current sensing is off)
 //   8        R8      PE0   CH3 enable (J30)
 //
-// Defaults: CH1 "Video TX" on at power-up, CH3 "DVR" on while recording,
-// CH2/CH4/CH5 off until you use them. Names, power-up state and "on while
-// recording" are set in the configurator (Power tab) and saved on the FC.
+// Defaults: every channel unnamed, off at power-up and not following
+// recording. Names, power-up state and "on while recording" are set in the
+// configurator (it asks on first connect, or the Power tab) and saved on the FC.
 // No PWM / servo output anywhere: the CH4/CH5 jumpers stay in power mode.
 #pragma once
 #include <Arduino.h>
@@ -37,6 +37,7 @@ uint8_t mask();                   // bit (ch-1) = on
 const Channel& channel(int ch);
 const char* padName(int ch);      // "M4 / PB1"
 const char* pinName(int ch);      // "PB1"
+const char* label(int ch);        // short name, else name, else "CH1"
 void onRecording(bool on);        // record-following channels
 uint8_t recordChannels();         // how many follow recording
 // What follows recording, e.g. "DVR CAM". Empty if none.

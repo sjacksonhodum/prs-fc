@@ -145,7 +145,7 @@ bool runCommand(const CommandMsg& c, const char* src) {
         int ch = c.arg & 0xFF;
         if (!PDB_ENABLED || ch < 1 || ch > pdb::N) { ok = false; why = "NO SUCH OUTPUT"; break; }
         pdb::set(ch, (c.arg & 0x100) != 0);
-        postEvent(EV_INFO, SEV_INFO, ch, "%s %s", pdb::channel(ch).shortName, pdb::get(ch) ? "ON" : "OFF");
+        postEvent(EV_INFO, SEV_INFO, ch, "%s %s", pdb::label(ch), pdb::get(ch) ? "ON" : "OFF");
         break;
     }
     case CMD_ARM:

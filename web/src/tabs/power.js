@@ -83,7 +83,7 @@ export default {
       return h('div', { class: 'card' },
         h('div', { class: 'card-h' },
           h('span', { class: 'mono muted' }, `CH${r.id}`),
-          h('input', { class: 'title-input', value: r.name, maxlength: 16, onchange: (e) => fc.set(`${base}.name`, e.target.value) }),
+          h('input', { class: 'title-input', value: r.name, maxlength: 16, placeholder: `Unnamed (CH${r.id})`, onchange: (e) => fc.set(`${base}.name`, e.target.value) }),
           live,
           h('div', { class: 'row', style: { gap: '2px' } },
             ['on', 'off'].map((s) => button(s === 'on' ? 'On' : 'Off', { small: true, variant: 'ghost', onClick: async () => {
@@ -93,7 +93,7 @@ export default {
         h('div', { class: 'card-b' },
           h('div', { class: 'fields' },
             field('Output', h('span', { class: 'mono small' }, `J${r.id}0 · FC ${r.pad || r.pin}`), { help: 'Fixed by the power board. Battery voltage on pin 1, up to 1 A.' }),
-            field('Short label', textInput({ path: `${base}.short`, max: 4, upper: true, mono: true }), { help: 'Up to 4 characters: event text ("DVR ON") and the radio\'s screen.' }),
+            field('Short label', textInput({ path: `${base}.short`, max: 4, upper: true, mono: true }), { help: `Up to 4 characters: event text ("DVR ON") and the radio's screen. Blank shows as CH${r.id}.` }),
             field('At power on', segmented({ path: `${base}.boot`, small: true, options: [['on', 'On'], ['off', 'Off']] })),
             field('On while recording', toggle({ path: `${base}.record` }), { help: 'Switches on when recording starts (arming, the Record command) and off when it stops. Use it for a DVR or cameras. If nothing records, the FC refuses Record and says why.' }))));
     }

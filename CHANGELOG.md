@@ -23,7 +23,10 @@ The first release. Everything below is new.
   mode from a Betaflight-style VTX table. Pit mode at power-up and after landing, running
   when armed (editable programs)
 - DJI MSP and analog OSD with Pad / Flight / Recovery profiles
-- PRS power board: five switched outputs with "on while recording"
+- PRS power board: five switched outputs with "on while recording". They start unnamed and
+  off; the configurator asks you to name them on first connect, and shows each channel's
+  connector (J10–J50)
+- First connect after flashing new firmware: a sensor check and accelerometer calibration
 - Calibration no longer waits for the 20 s timeout at the 1 kHz IMU rate
 
 ### Altitude filter, checked against 17 real flights

@@ -53,8 +53,9 @@ function migrate(c) {
 export function makeDefaults(target = DEFAULT_TARGET) {
   target = boardTarget(target);
   const t = BOARD_TARGETS[target];
-  // Foxeer H743 pad budget: M1 servo 1, M2 beacon rail, M3 input 1, M4 DVR
-  // trigger, M5-M8 the camera / VTX / GPS rails. Servo 2 starts disabled.
+  // Foxeer H743: M1-M4 belong to the power board (firmware/src/pdb.h; M3 is
+  // its pyro line), so no input or DVR trigger defaults to them, matching
+  // firmware/src/config_defaults.cpp. M5-M8 the camera / VTX / GPS rails.
   const pad = (i) => t.motorPads[i]?.[1] || '';
   const rails = [
     { id: 1, enabled: true, name: 'Camera', short: 'CAM', pin: t.pins[0] || pad(4), mode: 'switch', activeHigh: true, boot: 'on', idleMode: 'off', idleDuty: 0, standbyPin: '', nominalA: 0.45, idleA: 0, idleOnSystemIdle: true },
@@ -154,7 +155,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
       timeout: { enabled: true, durationS: 300, from: 'record_start', warnS: 30, onTimeout: 'stop' },
       // RunCam-style DVR H/L trigger:
       // float = idle, pull low for pulseMs = toggle record, minGapMs between pulses.
-      dvr: { enabled: false, pin: (t.motorPads || [])[3]?.[1] || '', drive: 'open_drain', pulseMs: 1000, minGapMs: 1200, logLeadMs: 3000, statusInput: 0, autoResync: true },
+      dvr: { enabled: false, pin: '', drive: 'open_drain', pulseMs: 1000, minGapMs: 1200, logLeadMs: 3000, statusInput: 0, autoResync: true },
     },
     triggers: defaultPrograms(),
     osd,
@@ -189,7 +190,7 @@ export function makeDefaults(target = DEFAULT_TARGET) {
         { id: 1, enabled: false, name: 'Fan', pin: '', mode: 'switch', activeHigh: true, openDrain: false, boot: 'off', pulseMs: 500, duty: 50, freqHz: 1000 },
       ],
       inputs: [
-        { id: 1, enabled: true, name: 'Camera status LED', pin: (t.motorPads || [])[2]?.[1] || '', pull: 'down', invert: false, stretchMs: 40 },
+        { id: 1, enabled: false, name: 'Camera status LED', pin: '', pull: 'down', invert: false, stretchMs: 40 },
       ],
     },
     leds: {

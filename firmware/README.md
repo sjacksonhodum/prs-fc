@@ -66,14 +66,18 @@ change. Download and erase between flights from **Blackbox → Logs**.
 
 With `PDB_ENABLED` (default), the 8-pin ESC connector drives the PRS power board:
 
-| ESC pin | FC pad | MCU | Channel | Default |
+| ESC pin | FC pad | MCU | Channel | Board output |
 |---|---|---|---|---|
-| 6 | M4 | PB1 | CH1 | Video TX, on at power-up |
-| 7 | Curr | PC2 | CH2 | off |
-| 8 | R8 | PE0 | CH3 | DVR, on while recording |
-| 3 | M1 | PB4 | CH4 | off |
-| 4 | M2 | PB5 | CH5 | off |
-| 5 | M3 | PB0 | CH6 (pyro) | held low, never driven |
+| 6 | M4 | PB1 | CH1 | J10 |
+| 7 | Curr | PC2 | CH2 | J20 |
+| 8 | R8 | PE0 | CH3 | J30 |
+| 3 | M1 | PB4 | CH4 | J40 |
+| 4 | M2 | PB5 | CH5 | J50 |
+| 5 | M3 | PB0 | CH6 (pyro) | J60, held low, never driven |
+
+Out of the box every channel is unnamed (shown as CH1–CH5), off at power-up and not
+following recording. The configurator asks for names the first time it connects and the
+outputs are still unnamed.
 
 All six pins are driven low at boot. Current sensing is off because CH2 uses the Curr pin.
 Channel names, power-up state and "on while recording" are set on the **Power** tab and
