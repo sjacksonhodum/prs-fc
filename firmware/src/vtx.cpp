@@ -1,4 +1,5 @@
 #include "vtx.h"
+#include "uart_port.h"
 #include "prs_board.h"
 #include "settings.h"
 #include "boardcfg.h"
@@ -119,7 +120,7 @@ void begin() {
   if (store::load(KIND, &saved, sizeof saved) == sizeof saved && saved.version == LAYOUT) s_cfg = saved;
   const BoardUart* u = boardUart(settings::boot().vtxUart);
   if (!u) return;
-  s_ser = new HardwareSerial(u->tx);       // one wire: half duplex on the TX pin
+  s_ser = new UartPort(u->tx);       // one wire: half duplex on the TX pin
   s_ser->begin(4800, SERIAL_8N2);
   s_ser->enableHalfDuplexRx();
 }

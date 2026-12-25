@@ -1,4 +1,5 @@
 #include "gps.h"
+#include "uart_port.h"
 #include "prs_board.h"
 #include "settings.h"
 #include "config.h"
@@ -259,7 +260,7 @@ void begin() {
     BAUDS[0] = settings::boot().gpsBaud;
     const BoardUart* u = boardcfg::gps();
     if (!u) return;
-    s_ser = new HardwareSerial(u->rx, u->tx);
+    s_ser = new UartPort(u->rx, u->tx);
     s_ser->begin(BAUDS[0]);
     s_baudIdx = 0;
     s_phase = SCAN;

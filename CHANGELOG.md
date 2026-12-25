@@ -27,6 +27,9 @@ The first release. Everything below is new.
   off; the configurator asks you to name them on first connect, and shows each channel's
   connector (J10–J50)
 - First connect after flashing new firmware: a sensor check and accelerometer calibration
+- Radio, GPS, OSD and SmartAudio UARTs no longer come up with random signal inversion (the
+  STM32 core leaves those options unset), which could make the LoRa radio link unreadable
+- Two UARTs set as the radio link are refused, and the Ports tab marks them as duplicates
 - Calibration no longer waits for the 20 s timeout at the 1 kHz IMU rate
 
 ### Altitude filter, checked against 17 real flights

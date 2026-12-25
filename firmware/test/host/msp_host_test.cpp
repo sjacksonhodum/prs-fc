@@ -241,6 +241,7 @@ int main() {
     sendText("cfg_flight", 0x5011, "{\"section\":\"flight\",\"data\":{\"launchAccelG\":3.5,\"launchHoldMs\":120,\"autoArm\":false}}");
     sendText("cfg_flight_bad", 0x5011, "{\"section\":\"flight\",\"data\":{\"launchAccelG\":50}}");
     sendText("cfg_ports", 0x5011, "{\"section\":\"ports\",\"data\":{\"uarts\":[{\"id\":1,\"function\":\"mavlink\",\"baud\":460800},{\"id\":2,\"function\":\"displayport\"},{\"id\":3,\"function\":\"vtx_smartaudio\"},{\"id\":7,\"function\":\"none\"}]}}");
+    sendText("cfg_ports_two_links", 0x5011, "{\"section\":\"ports\",\"data\":{\"uarts\":[{\"id\":1,\"function\":\"lora\"},{\"id\":7,\"function\":\"lora\"}]}}");
     sendText("cfg_ports_clash", 0x5011, "{\"section\":\"ports\",\"data\":{\"uarts\":[{\"id\":2,\"function\":\"lora\"},{\"id\":3,\"function\":\"displayport\"},{\"id\":3,\"function\":\"vtx_smartaudio\"}]}}");
     sendText("config_after", 0x5010, "");
     sendText("info_after", 0x5001, "");

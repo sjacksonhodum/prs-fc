@@ -139,6 +139,8 @@ assert.equal(bad.dir, DIR_ERROR);
 assert.match(decodeText(bad.payload), /launch acceleration must be 1\.2-20 g/);
 assert.deepEqual(json('cfg_ports'), { ok: true, reboot: true }, 'UART changes apply after a reboot');
 assert.match(decodeText(one('cfg_ports_clash').payload), /SmartAudio needs its own UART|different UARTs/);
+assert.equal(one('cfg_ports_two_links').dir, DIR_ERROR, 'two radio-link UARTs refused');
+assert.match(decodeText(one('cfg_ports_two_links').payload), /only one UART can be the radio link/);
 const after = json('config_after');
 assert.equal(after.board.name, 'MY ROCKET');
 assert.equal(after.flight.launchAccelG, 3.5);

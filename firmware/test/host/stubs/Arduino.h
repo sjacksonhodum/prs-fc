@@ -79,6 +79,9 @@ class HardwareSerial {
   size_t write(uint8_t) { return 1; }
   void flush() {}
   int availableForWrite() { return 64; }
+ protected:
+  // Like the STM32 core: left uninitialised by the constructors (src/uart_port.h clears them)
+  bool _written, _rx_invert, _tx_invert, _data_invert;
 };
 
 // ---- STM32 HAL bits used by src/pdb.cpp (GPIO writes are recorded)

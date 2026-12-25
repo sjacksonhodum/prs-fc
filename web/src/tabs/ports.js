@@ -45,9 +45,11 @@ export default {
     const renderUarts = () => {
       const uarts = fc.config.ports.uarts;
       const counts = {};
-      for (const u of uarts) counts[u.function] = (counts[u.function] || 0) + 1;
+      // The radio link is one UART, whatever its protocol: two would leave the FC using only one.
+      const LINK = new Set(['lora', 'mavlink', 'serialrx']);
+      for (const u of uarts) { const k = LINK.has(u.function) ? 'link' : u.function; counts[k] = (counts[k] || 0) + 1; }
       fill(tbody, ...uarts.map((u, i) => {
-        const dup = SINGLE.has(u.function) && counts[u.function] > 1;
+        const dup = (SINGLE.has(u.function) && counts[u.function] > 1) || (LINK.has(u.function) && counts.link > 1);
         return h('tr', {},
           h('td', { class: 'mono' }, `UART${u.id}`, target.uartPads?.[u.id] && h('div', { class: 'tiny muted' }, target.uartPads[u.id])),
           h('td', {}, select({ path: `ports.uarts.${i}.function`, options: UART_FUNCTIONS, onChange: (fn) => {

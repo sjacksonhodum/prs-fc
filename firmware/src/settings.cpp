@@ -110,23 +110,26 @@ uint8_t linkModeFrom(const char* proto, uint8_t fallback) {
 }
 
 // ports.uarts: [{"id":7,"function":"lora",...}, ...]
-void applyPorts(const char* data, Settings& s) {
+// Returns an error if two UARTs claim the radio link (it would silently use one).
+const char* applyPorts(const char* data, Settings& s) {
   const char* arr = jsonFind(data, "uarts");
-  if (!arr) return;
-  uint8_t link = 0, osd = 0, vtx = 0, mode = s.linkMode;
+  if (!arr) return nullptr;
+  uint8_t link = 0, osd = 0, vtx = 0, mode = s.linkMode, links = 0;
   for (const char* p = strchr(arr, '{'); p; p = strchr(p + 1, '{')) {
     long id;
     char fn[20] = "";
     if (!jsonNum(p, "id", id) || !jsonStr(p, "function", fn, sizeof fn)) continue;
     const char* end = strchr(p, '}');
     if (end && jsonFind(p, "function") > end) continue;      // "function" belongs to a later entry
-    if (!strcmp(fn, "lora") || !strcmp(fn, "mavlink") || !strcmp(fn, "serialrx")) { link = id; mode = linkModeFrom(fn, mode); }
+    if (!strcmp(fn, "lora") || !strcmp(fn, "mavlink") || !strcmp(fn, "serialrx")) { link = id; mode = linkModeFrom(fn, mode); links++; }
     else if (!strcmp(fn, "displayport")) osd = id;
     else if (!strcmp(fn, "vtx_smartaudio")) vtx = id;
   }
+  if (links > 1) return "only one UART can be the radio link: set the other to Disabled";
   if (link) { s.linkUart = link; s.linkMode = mode; }
   s.osdUart = osd;
   s.vtxUart = vtx;
+  return nullptr;
 }
 enum PType : uint8_t { U8, U16, F32 };
 struct Param { const char* name; PType type; size_t off; };
@@ -207,7 +210,7 @@ bool applyJson(const char* section, const char* data, char* err, size_t errLen) 
       strcpy(s.craftName, name);
     }
   } else if (!strcmp(section, "ports")) {
-    applyPorts(data, s);
+    if (const char* e = applyPorts(data, s)) { snprintf(err, errLen, "%s", e); return false; }
   } else if (!strcmp(section, "receiver")) {
     char proto[16];
     if (jsonStr(data, "protocol", proto, sizeof proto)) s.linkMode = linkModeFrom(proto, s.linkMode);

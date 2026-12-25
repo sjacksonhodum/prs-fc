@@ -1,4 +1,5 @@
 #include "osd_analog.h"
+#include "uart_port.h"
 #include "osd_screens.h"
 #include "settings_store.h"
 #include "json_util.h"
@@ -286,7 +287,7 @@ namespace osd {
 void begin() {
     const Settings& cfg = settings::boot();
     if (const BoardUart* u = boardUart(cfg.osdUart)) {
-        auto* hs = new HardwareSerial(u->rx, u->tx);
+        auto* hs = new UartPort(u->rx, u->tx);
         hs->begin(OSD_BAUD);
         s_port = hs;
     }
